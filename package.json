@@ -30,8 +30,8 @@
     "db:migrate": "bun run --cwd packages/db migrate"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8",
-    "@types/bun": "^1.4.4",
+    "@biomejs/biome": "^2.6.9",
+    "@types/bun": "^1.4.5",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.1",
     "typescript": "^6.0.3"
