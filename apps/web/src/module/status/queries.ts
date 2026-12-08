@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
-import { HealthSchema, ReadinessSchema } from '@starter/shared';
+import { HealthSchema, ReadinessSchema } from '@starter/shared/health';
 
 async function requestStatus<T>(
   url: string,

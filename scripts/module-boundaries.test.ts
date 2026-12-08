@@ -3,11 +3,18 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { ModuleEdges } from './module-boundaries.config';
+import { moduleEdges } from './module-boundaries.config';
 import type { ModuleBoundaryChecker } from './module-boundaries';
-import { createModuleBoundaryChecker } from './module-boundaries';
+import { createModuleBoundaryChecker, validateModuleEdges } from './module-boundaries';
 
 let root: string;
 let checker: ModuleBoundaryChecker;
+
+const fixtureEdges: ModuleEdges = {
+  api: { billing: [], checkout: ['billing'] },
+  web: { billing: ['checkout'], checkout: [] },
+};
 
 beforeAll(() => {
   root = mkdtempSync(resolve(tmpdir(), 'starter-module-lint-'));
@@ -85,7 +92,7 @@ beforeAll(() => {
     file(`packages/${name}/src/schema.ts`, 'export type Value = number;');
   }
   file('tests/consumer.test.ts', '');
-  checker = createModuleBoundaryChecker(root);
+  checker = createModuleBoundaryChecker(root, fixtureEdges);
 });
 
 afterAll(() => {
@@ -105,8 +112,32 @@ const cases: Case[] = [
   ['cross-module public call', 'apps/api/src/module/checkout/service.ts', "import '../billing';"],
   [
     'cross-module explicit public call',
+    'apps/web/src/module/billing/service.ts',
+    "import '../checkout/index';",
+  ],
+  [
+    'API edge does not allow the same dependency in web',
     'apps/web/src/module/checkout/service.ts',
-    "import '../billing/index';",
+    "import '../billing';",
+    'moduleEdge',
+  ],
+  [
+    'API edge does not allow the reverse dependency',
+    'apps/api/src/module/billing/service.ts',
+    "import('../checkout');",
+    'moduleEdge',
+  ],
+  [
+    'type alias requires a declared module dependency',
+    'apps/web/src/module/checkout/service.ts',
+    "type Value = import('@web/module/billing').Value;",
+    'moduleEdge',
+  ],
+  [
+    'a module edge still requires the public index',
+    'apps/web/src/module/billing/service.ts',
+    "import '../checkout/service';",
+    'publicEntry',
   ],
   ['own implementation', 'apps/api/src/module/billing/index.ts', "import './service';"],
   ['own implementation alias', 'apps/api/src/module/billing/index.ts', "import '@implementation';"],
@@ -440,13 +471,46 @@ describe('resolved module boundaries', () => {
   }
 });
 
+describe('module dependency configuration', () => {
+  test('independent application graphs can declare opposite dependencies', () => {
+    expect(validateModuleEdges(root, fixtureEdges)).toEqual([]);
+  });
+
+  test('module declarations must match directories in the same application', () => {
+    const edges = {
+      ...fixtureEdges,
+      api: { billing: ['checkout'], removed: [] },
+    };
+    expect(validateModuleEdges(root, edges)).toEqual([
+      'api: missing module declaration "checkout".',
+      'api: module "billing" depends on undeclared module "checkout".',
+      'api: module "removed" has no directory.',
+    ]);
+  });
+
+  test('dependencies cannot repeat or point back to their own module', () => {
+    const edges = { ...fixtureEdges, api: { billing: ['billing', 'billing'], checkout: [] } };
+    expect(validateModuleEdges(root, edges)).toEqual([
+      'api: module "billing" repeats a dependency.',
+      'api: module "billing" depends on itself.',
+    ]);
+  });
+
+  test('a cycle names the dependency path to break', () => {
+    const edges = { ...fixtureEdges, api: { billing: ['checkout'], checkout: ['billing'] } };
+    expect(validateModuleEdges(root, edges)).toEqual([
+      'api: module dependency cycle: billing -> checkout -> billing.',
+    ]);
+  });
+});
+
 test('repository configuration enforces server-only boundaries without duplicate errors', () => {
   const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const repositoryChecker = createModuleBoundaryChecker(repository);
+  const repositoryChecker = createModuleBoundaryChecker(repository, moduleEdges);
   const filename = resolve(repository, 'apps/web/src/module-boundary-probe.ts');
   const invalid = repositoryChecker.lintText(filename, "import '@starter/db';");
   expect(invalid).toHaveLength(1);
   expect(invalid[0]).toMatchObject({ rule: 'webServerOnly' });
-  const valid = repositoryChecker.lintText(filename, "import '@starter/shared';");
+  const valid = repositoryChecker.lintText(filename, "import '@starter/shared/health';");
   expect(valid).toEqual([]);
 });

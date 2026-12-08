@@ -2,6 +2,8 @@ import { readdirSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import type { ModuleEdges } from './module-boundaries.config';
+import { moduleApplications, moduleEdges } from './module-boundaries.config';
 
 const sourceExtensions = new Set(['.cjs', '.cts', '.js', '.jsx', '.mjs', '.mts', '.ts', '.tsx']);
 const ignoredDirectories = new Set(['.git', 'coverage', 'dist', 'node_modules']);
@@ -118,7 +120,7 @@ function createResolver(rootDirectory: string) {
   return (
     specifier: string,
     filename: string,
-    resolutionMode: ts.ModuleKind = ts.ModuleKind.ESNext,
+    resolutionMode: ts.ResolutionMode = ts.ModuleKind.ESNext,
   ): string | undefined => {
     const { options, cache } = configurationFor(filename);
     const result = ts.resolveModuleName(
@@ -172,7 +174,7 @@ function location(rootDirectory: string, filename: string): SourceLocation {
     segments[2] === 'src' &&
     segments[3] === 'module' &&
     segments[4]
-      ? segments.slice(0, 5).join('/')
+      ? segments[4]
       : undefined;
   return {
     application,
@@ -197,6 +199,7 @@ export type BoundaryRule =
   | 'apiWeb'
   | 'explicitExports'
   | 'infrastructure'
+  | 'moduleEdge'
   | 'publicEntry'
   | 'sharedClientSafe'
   | 'webServerOnly';
@@ -214,6 +217,7 @@ const messages: Record<BoundaryRule, (module?: string) => string> = {
     `Import ${module ?? 'a business module'} through its public index.ts, not an implementation file.`,
   explicitExports: () => 'Module public indexes must use explicit named exports, not export *.',
   infrastructure: () => 'Technical lib/ and middleware/ must not depend on business modules.',
+  moduleEdge: (edge) => `Declare the module dependency ${edge} in module-boundaries.config.ts.`,
   webServerOnly: () =>
     'Web code must not import API or database code. Database access belongs in apps/api.',
   apiWeb: () => 'API code must not import web code.',
@@ -255,12 +259,70 @@ function walk(rootDirectory: string): string[] {
   return files;
 }
 
+export function validateModuleEdges(rootDirectory: string, edges: ModuleEdges): string[] {
+  const errors: string[] = [];
+  for (const application of moduleApplications) {
+    const graph = edges[application];
+    const modules = new Set(
+      ts.sys.getDirectories(join(rootDirectory, 'apps', application, 'src', 'module')),
+    );
+    for (const name of modules) {
+      if (!Object.hasOwn(graph, name)) {
+        errors.push(`${application}: missing module declaration "${name}".`);
+      }
+    }
+
+    const visiting = new Set<string>();
+    const visited = new Set<string>();
+    function visit(name: string) {
+      if (visiting.has(name)) {
+        const path = [...visiting];
+        const cycle = path.slice(path.indexOf(name));
+        cycle.push(name);
+        errors.push(`${application}: module dependency cycle: ${cycle.join(' -> ')}.`);
+        return;
+      }
+      if (visited.has(name)) return;
+      const targets = graph[name];
+      if (!targets?.length) {
+        visited.add(name);
+        return;
+      }
+      visiting.add(name);
+      const uniqueTargets = new Set(targets);
+      if (uniqueTargets.size !== targets.length) {
+        errors.push(`${application}: module "${name}" repeats a dependency.`);
+      }
+      for (const target of uniqueTargets) {
+        if (target === name) {
+          errors.push(`${application}: module "${name}" depends on itself.`);
+        } else if (!Object.hasOwn(graph, target)) {
+          errors.push(`${application}: module "${name}" depends on undeclared module "${target}".`);
+        } else {
+          visit(target);
+        }
+      }
+      visiting.delete(name);
+      visited.add(name);
+    }
+
+    for (const name of Object.keys(graph)) {
+      if (!modules.has(name)) errors.push(`${application}: module "${name}" has no directory.`);
+      visit(name);
+    }
+  }
+  return errors;
+}
+
 export type ModuleBoundaryChecker = {
   lintFiles(files?: readonly string[]): BoundaryViolation[];
   lintText(filename: string, code: string): BoundaryViolation[];
 };
 
-export function createModuleBoundaryChecker(rootDirectory: string): ModuleBoundaryChecker {
+export function createModuleBoundaryChecker(
+  rootDirectory: string,
+  edges: ModuleEdges,
+): ModuleBoundaryChecker {
   const root = canonicalPath(rootDirectory);
   const resolveImport = createResolver(root);
 
@@ -290,7 +352,7 @@ export function createModuleBoundaryChecker(rootDirectory: string): ModuleBounda
     function check(
       node: ts.Node,
       specifierNode: ts.Node | undefined,
-      resolutionMode?: ts.ModuleKind,
+      resolutionMode?: ts.ResolutionMode,
     ) {
       const specifier = literalValue(specifierNode);
       if (specifier === undefined) return;
@@ -311,10 +373,32 @@ export function createModuleBoundaryChecker(rootDirectory: string): ModuleBounda
         report(node, 'infrastructure');
       } else if (
         target.businessModule &&
-        target.businessModule !== source.businessModule &&
-        !target.publicEntry
+        (target.application !== source.application ||
+          target.businessModule !== source.businessModule)
       ) {
-        report(node, 'publicEntry', target.businessModule);
+        if (!target.publicEntry) {
+          report(
+            node,
+            'publicEntry',
+            `apps/${target.application}/src/module/${target.businessModule}`,
+          );
+        } else if (
+          source.businessModule &&
+          source.application === target.application &&
+          (source.application === 'api' || source.application === 'web')
+        ) {
+          const graph = edges[source.application];
+          if (
+            !Object.hasOwn(graph, source.businessModule) ||
+            !graph[source.businessModule]?.includes(target.businessModule)
+          ) {
+            report(
+              node,
+              'moduleEdge',
+              `${source.application}: ${source.businessModule} -> ${target.businessModule}`,
+            );
+          }
+        }
       }
     }
 
@@ -366,7 +450,14 @@ export function createModuleBoundaryChecker(rootDirectory: string): ModuleBounda
 
 if (import.meta.main) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const violations = createModuleBoundaryChecker(root).lintFiles();
+  const configurationErrors = validateModuleEdges(root, moduleEdges);
+  if (configurationErrors.length > 0) {
+    for (const error of configurationErrors) {
+      console.error(`scripts/module-boundaries.config.ts: ${error}`);
+    }
+    process.exit(1);
+  }
+  const violations = createModuleBoundaryChecker(root, moduleEdges).lintFiles();
   for (const violation of violations) {
     const file = relative(root, violation.file).split(sep).join('/');
     console.error(`${file}:${violation.line}:${violation.column} ${violation.message}`);

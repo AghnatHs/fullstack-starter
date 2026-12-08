@@ -1,2 +1,2 @@
-// The template has no domain tables. Define your application's Drizzle tables here.
+// Re-export tables from schema/<module>.ts here so Drizzle can discover them.
 export {};

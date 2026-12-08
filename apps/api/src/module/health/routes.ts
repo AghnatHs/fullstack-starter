@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { Health, Readiness } from '@starter/shared';
+import type { Health, Readiness } from '@starter/shared/health';
 
 export function createHealthRoutes(checkDatabase: () => Promise<void>) {
   const routes = new Hono();

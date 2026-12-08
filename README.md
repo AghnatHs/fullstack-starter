@@ -27,12 +27,12 @@ Run one app with `bun run dev:api` or `bun run dev:web`. Run `bun run preview` t
 
 - `apps/web` (`@starter/web`): Core frontend with React, Vite, React Router, and TanStack Query. The build output is static files in `apps/web/dist`.
 - `apps/api` (`@starter/api`): Core backend API. It serves the built SPA when you set `WEB_DIST_DIR`. Only this package imports the database package or the S3 client.
-- `packages/shared` (`@starter/shared`): Shared packages that web and api can use. This starter contain Zod schemas and inferred TypeScript types for HTTP responses.
+- `packages/shared` (`@starter/shared/<name>`): Client-safe contracts shared by the web and API. `@starter/shared/health` contains the health and readiness schemas.
 - `packages/db` (`@starter/db`): Drizzle schema, Bun SQL connection, and migration tooling.
 
 ## Business-first development
 
-Application features live in `apps/api/src/module/<name>/` and `apps/web/src/module/<name>/`. Each module exposes an explicit `index.ts`; callers use that interface while implementation files stay local to the feature. `bun run lint` runs Biome and the module-boundary check, which enforces module entrypoints and browser/server import direction.
+Application features live in `apps/api/src/module/<name>/` and `apps/web/src/module/<name>/`. The `health` API and `status` screen show how to wire a small slice through public indices and a shared contract. Larger API modules put individual use cases under `features/`. `bun run lint` checks module entrypoints, declared dependencies, and browser/server import direction.
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) before adding a feature or changing module interactions. It covers placement, public operations, shared transactions, and the feature-development checklist. Coding agents start at [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) links to the same guidance.
 
@@ -58,7 +58,7 @@ In production the API serves the Vite build from `WEB_DIST_DIR`. HTML has `Cache
 
 The starter has no tables and no migrations. On this pristine state, `bun run db:migrate` reports that there is nothing to apply.
 
-After you define tables in `packages/db/src/schema.ts`, generate and review the SQL:
+Define each module's tables in `packages/db/src/schema/<name>.ts` and re-export them from `packages/db/src/schema.ts`. Then generate and review the SQL:
 
 ```sh
 bun run db:generate
