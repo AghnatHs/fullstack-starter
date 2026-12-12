@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./health": "./src/health/index.ts"
+    "./health": "./src/health/index.ts",
+    "./http": "./src/http/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

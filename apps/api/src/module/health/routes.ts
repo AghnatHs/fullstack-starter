@@ -1,17 +1,24 @@
 import { Hono } from 'hono';
 import type { Health, Readiness } from '@starter/shared/health';
+import { AppError } from '../../lib/errors';
+import { dataResponse } from '../../lib/http-response';
 
 export function createHealthRoutes(checkDatabase: () => Promise<void>) {
   const routes = new Hono();
 
-  routes.get('/health', (c) => c.json({ status: 'ok' } satisfies Health));
+  routes.get('/health', (c) =>
+    dataResponse(c, 200, 'Service is healthy.', { status: 'ok' } satisfies Health),
+  );
 
   routes.get('/ready', async (c) => {
     try {
       await checkDatabase();
-      return c.json({ status: 'ready', database: 'up' } satisfies Readiness);
+      return dataResponse(c, 200, 'Service is ready.', {
+        status: 'ready',
+        database: 'up',
+      } satisfies Readiness);
     } catch {
-      return c.json({ status: 'not_ready', database: 'down' } satisfies Readiness, 503);
+      throw new AppError(503, 'Database is unavailable.');
     }
   });
 

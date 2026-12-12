@@ -153,9 +153,12 @@ function createResolver(rootDirectory: string) {
   };
 }
 
+type ModuleLayer = 'domain' | 'feature' | 'index' | 'routes';
+
 type SourceLocation = {
   application?: string;
   businessModule?: string;
+  layer?: ModuleLayer;
   publicEntry: boolean;
   infrastructure: boolean;
   database: boolean;
@@ -176,9 +179,21 @@ function location(rootDirectory: string, filename: string): SourceLocation {
     segments[4]
       ? segments[4]
       : undefined;
+  const moduleFile = businessModule ? segments.slice(5).join('/') : '';
+  const layer: ModuleLayer | undefined =
+    moduleFile === 'routes.ts'
+      ? 'routes'
+      : moduleFile === 'index.ts'
+        ? 'index'
+        : moduleFile.startsWith('domain/')
+          ? 'domain'
+          : moduleFile.startsWith('features/')
+            ? 'feature'
+            : undefined;
   return {
     application,
     businessModule,
+    layer,
     publicEntry:
       businessModule !== undefined && segments.length === 6 && segments[5] === 'index.ts',
     infrastructure:
@@ -200,6 +215,7 @@ export type BoundaryRule =
   | 'explicitExports'
   | 'infrastructure'
   | 'moduleEdge'
+  | 'moduleLayering'
   | 'publicEntry'
   | 'sharedClientSafe'
   | 'webServerOnly';
@@ -218,6 +234,8 @@ const messages: Record<BoundaryRule, (module?: string) => string> = {
   explicitExports: () => 'Module public indexes must use explicit named exports, not export *.',
   infrastructure: () => 'Technical lib/ and middleware/ must not depend on business modules.',
   moduleEdge: (edge) => `Declare the module dependency ${edge} in module-boundaries.config.ts.`,
+  moduleLayering: () =>
+    'Respect module layering: routes -> features -> domain. Domain code must not import routes, features, the public index, database, or another module; features and routes must not import the public index.',
   webServerOnly: () =>
     'Web code must not import API or database code. Database access belongs in apps/api.',
   apiWeb: () => 'API code must not import web code.',
@@ -314,6 +332,37 @@ export function validateModuleEdges(rootDirectory: string, edges: ModuleEdges): 
   return errors;
 }
 
+function isForbiddenDomainSpecifier(specifier: string): boolean {
+  return (
+    specifier === 'hono' ||
+    specifier.startsWith('hono/') ||
+    specifier === 'drizzle-orm' ||
+    specifier.startsWith('drizzle-orm/') ||
+    specifier === '@starter/db' ||
+    specifier.startsWith('@starter/db/') ||
+    specifier.startsWith('@aws-sdk/')
+  );
+}
+
+function violatesDomainLayer(
+  rootDirectory: string,
+  targetFile: string,
+  source: SourceLocation,
+  target: SourceLocation,
+): boolean {
+  if (target.database) return true;
+  if (target.infrastructure) {
+    return (
+      relative(rootDirectory, targetFile).split(sep).join('/') !== 'apps/api/src/lib/errors.ts'
+    );
+  }
+  if (target.businessModule) {
+    if (target.businessModule !== source.businessModule) return true;
+    return target.layer !== 'domain';
+  }
+  return false;
+}
+
 export type ModuleBoundaryChecker = {
   lintFiles(files?: readonly string[]): BoundaryViolation[];
   lintText(filename: string, code: string): BoundaryViolation[];
@@ -356,6 +405,14 @@ export function createModuleBoundaryChecker(
     ) {
       const specifier = literalValue(specifierNode);
       if (specifier === undefined) return;
+      if (
+        source.application === 'api' &&
+        source.layer === 'domain' &&
+        isForbiddenDomainSpecifier(specifier)
+      ) {
+        report(node, 'moduleLayering');
+        return;
+      }
       const targetFile = resolveImport(specifier, path, resolutionMode);
       if (!targetFile) return;
       const target = location(root, targetFile);
@@ -371,6 +428,28 @@ export function createModuleBoundaryChecker(
         source.application === target.application
       ) {
         report(node, 'infrastructure');
+      } else if (
+        source.application === 'api' &&
+        source.layer === 'domain' &&
+        violatesDomainLayer(root, targetFile, source, target)
+      ) {
+        report(node, 'moduleLayering');
+      } else if (
+        source.application === 'api' &&
+        source.layer === 'feature' &&
+        target.application === 'api' &&
+        target.businessModule === source.businessModule &&
+        (target.layer === 'index' || target.layer === 'routes')
+      ) {
+        report(node, 'moduleLayering');
+      } else if (
+        source.application === 'api' &&
+        source.layer === 'routes' &&
+        target.application === 'api' &&
+        target.businessModule === source.businessModule &&
+        target.layer === 'index'
+      ) {
+        report(node, 'moduleLayering');
       } else if (
         target.businessModule &&
         (target.application !== source.application ||

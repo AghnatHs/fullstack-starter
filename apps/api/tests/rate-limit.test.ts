@@ -11,11 +11,15 @@ describe('API request policy', () => {
 
     const allowed = await app.request('/api/unknown');
     expect(allowed.status).toBe(404);
-    expect(await allowed.json()).toEqual({ error: 'Not found' });
+    expect(await allowed.json()).toEqual({ success: false, statusCode: 404, message: 'Not found' });
 
     const limited = await app.request('/api/unknown');
     expect(limited.status).toBe(429);
-    expect(await limited.json()).toEqual({ error: 'Too many requests' });
+    expect(await limited.json()).toEqual({
+      success: false,
+      statusCode: 429,
+      message: 'Too many requests',
+    });
     expect(limited.headers.get('retry-after')).toBe('42');
     expect(limited.headers.get('cache-control')).toBe('no-store');
   });
@@ -44,7 +48,11 @@ describe('API request policy', () => {
 
     const response = await app.request('/api/unknown');
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: 'Service unavailable' });
+    expect(await response.json()).toEqual({
+      success: false,
+      statusCode: 503,
+      message: 'Service unavailable',
+    });
     expect(response.headers.get('cache-control')).toBe('no-store');
     consoleError.mockRestore();
   });
@@ -52,6 +60,6 @@ describe('API request policy', () => {
   test('returns JSON 404 for unknown API routes', async () => {
     const missing = await createTestApp().request('/api/missing');
     expect(missing.status).toBe(404);
-    expect(await missing.json()).toEqual({ error: 'Not found' });
+    expect(await missing.json()).toEqual({ success: false, statusCode: 404, message: 'Not found' });
   });
 });

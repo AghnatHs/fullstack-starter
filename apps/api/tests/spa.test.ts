@@ -49,15 +49,27 @@ describe('SPA serving', () => {
 
     const missingAsset = await app.request('/assets/missing.js');
     expect(missingAsset.status).toBe(404);
-    expect(await missingAsset.json()).toEqual({ error: 'Not found' });
+    expect(await missingAsset.json()).toEqual({
+      success: false,
+      statusCode: 404,
+      message: 'Not found',
+    });
 
     const bareAssets = await app.request('/assets');
     expect(bareAssets.status).toBe(404);
-    expect(await bareAssets.json()).toEqual({ error: 'Not found' });
+    expect(await bareAssets.json()).toEqual({
+      success: false,
+      statusCode: 404,
+      message: 'Not found',
+    });
 
     const missingApi = await app.request('/api/missing');
     expect(missingApi.status).toBe(404);
-    expect(await missingApi.json()).toEqual({ error: 'Not found' });
+    expect(await missingApi.json()).toEqual({
+      success: false,
+      statusCode: 404,
+      message: 'Not found',
+    });
 
     const post = await app.request('/tenders', { method: 'POST' });
     expect(post.status).toBe(404);
@@ -79,6 +91,10 @@ describe('SPA serving', () => {
     const app = createTestApp();
     const response = await app.request('/');
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: 'Not found' });
+    expect(await response.json()).toEqual({
+      success: false,
+      statusCode: 404,
+      message: 'Not found',
+    });
   });
 });

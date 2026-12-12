@@ -1,44 +1,36 @@
 import { queryOptions } from '@tanstack/react-query';
-import { HealthSchema, ReadinessSchema } from '@starter/shared/health';
+import { ErrorResponseSchema } from '@starter/shared/http';
+import { HealthResponseSchema, ReadinessResponseSchema } from '@starter/shared/health';
 
-async function requestStatus<T>(
-  url: string,
-  parse: (data: unknown) => T,
-  accepts: (status: number, data: T) => boolean,
-  signal: AbortSignal,
-): Promise<T> {
+type JsonResponse = { readonly data: unknown; readonly status: number };
+
+async function fetchJson(url: string, signal: AbortSignal): Promise<JsonResponse> {
   const response = await fetch(url, {
     cache: 'no-store',
     signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
     headers: { Accept: 'application/json' },
   });
-  const data = parse(await response.json());
-  if (!accepts(response.status, data)) {
-    throw new Error('The API returned an unexpected response.');
-  }
-  return data;
+  return { status: response.status, data: await response.json() };
 }
 
 export const healthQuery = queryOptions({
   queryKey: ['status', 'health'],
-  queryFn: ({ signal }) =>
-    requestStatus(
-      '/api/health',
-      (data) => HealthSchema.parse(data),
-      (status) => status === 200,
-      signal,
-    ),
+  queryFn: async ({ signal }) => {
+    const response = await fetchJson('/api/health', signal);
+    if (response.status !== 200) throw new Error('The API returned an unexpected response.');
+    return HealthResponseSchema.parse(response.data).data;
+  },
 });
 
 export const readinessQuery = queryOptions({
   queryKey: ['status', 'readiness'],
-  queryFn: ({ signal }) =>
-    requestStatus(
-      '/api/ready',
-      (data) => ReadinessSchema.parse(data),
-      (status, data) =>
-        (status === 200 && data.status === 'ready') ||
-        (status === 503 && data.status === 'not_ready'),
-      signal,
-    ),
+  queryFn: async ({ signal }) => {
+    const response = await fetchJson('/api/ready', signal);
+    if (response.status === 503) {
+      ErrorResponseSchema.parse(response.data);
+      return { status: 'not_ready' as const, database: 'down' as const };
+    }
+    if (response.status !== 200) throw new Error('The API returned an unexpected response.');
+    return ReadinessResponseSchema.parse(response.data).data;
+  },
 });

@@ -10,7 +10,12 @@ describe('health endpoints', () => {
     });
     const response = await app.request('/api/health');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: 'ok' });
+    expect(await response.json()).toEqual({
+      success: true,
+      statusCode: 200,
+      message: 'Service is healthy.',
+      data: { status: 'ok' },
+    });
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
@@ -24,13 +29,22 @@ describe('health endpoints', () => {
 
     const unavailable = await app.request('/api/ready');
     expect(unavailable.status).toBe(503);
-    expect(await unavailable.json()).toEqual({ status: 'not_ready', database: 'down' });
+    expect(await unavailable.json()).toEqual({
+      success: false,
+      statusCode: 503,
+      message: 'Database is unavailable.',
+    });
     expect(unavailable.headers.get('cache-control')).toBe('no-store');
 
     available = true;
     const recovered = await app.request('/api/ready');
     expect(recovered.status).toBe(200);
-    expect(await recovered.json()).toEqual({ status: 'ready', database: 'up' });
+    expect(await recovered.json()).toEqual({
+      success: true,
+      statusCode: 200,
+      message: 'Service is ready.',
+      data: { status: 'ready', database: 'up' },
+    });
     expect(recovered.headers.get('cache-control')).toBe('no-store');
   });
 });

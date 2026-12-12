@@ -32,16 +32,18 @@ Run one app with `bun run dev:api` or `bun run dev:web`. Run `bun run preview` t
 
 ## Business-first development
 
-Application features live in `apps/api/src/module/<name>/` and `apps/web/src/module/<name>/`. The `health` API and `status` screen show how to wire a small slice through public indices and a shared contract. Larger API modules put individual use cases under `features/`. `bun run lint` checks module entrypoints, declared dependencies, and browser/server import direction.
+Application features live in `apps/api/src/module/<name>/` and `apps/web/src/module/<name>/`. The `health` API and `status` screen show how to wire a small slice through public indices and a shared contract. Larger API modules add rich models under `domain/` and one operation per file under `features/`, with thin routes and an explicit transaction owner. `bun run lint` checks module entrypoints, declared dependencies, browser/server import direction, and inward domain layering.
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) before adding a feature or changing module interactions. It covers placement, public operations, shared transactions, and the feature-development checklist. Coding agents start at [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) links to the same guidance.
+JSON responses use the shared envelope from `@starter/shared/http`: `{ success, statusCode, message, data? }` for success and `{ success: false, statusCode, message, errors? }` for failures. The `health` and `ready` endpoints follow it, and the `status` queries parse it.
+
+Read [ARCHITECTURE.md](ARCHITECTURE.md) before adding a feature or changing module interactions. It covers placement, use cases, domain models, mappers, public operations, transactions, and the feature-development checklist. Coding agents start at [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) links to the same guidance.
 
 ## Rate limiting
 
 Requests use a fixed window per client address. The default is 60 requests per 60 seconds. Set `RATE_LIMIT_MAX` and `RATE_LIMIT_WINDOW_SECONDS` to change it. `/api/health` and `/api/ready` are never limited.
 
-- An exhausted client receives `429` with `{"error":"Too many requests"}` and `Retry-After` in seconds.
-- If Valkey is unavailable, limited requests receive `503` with `{"error":"Service unavailable"}`. The API does not bypass the limit.
+- An exhausted client receives `429` with `{"success":false,"statusCode":429,"message":"Too many requests"}` and `Retry-After` in seconds.
+- If Valkey is unavailable, limited requests receive `503` with `{"success":false,"statusCode":503,"message":"Service unavailable"}`. The API does not bypass the limit.
 - SPA documents and static assets are not limited.
 
 The limiter uses the direct connection address. It ignores `X-Forwarded-For` unless the peer matches `TRUSTED_PROXIES`, a comma-separated list of IPv4/IPv6 addresses or CIDR blocks. With a trusted peer, the API uses the rightmost header address that is not a trusted proxy. Set `TRUSTED_PROXIES` before you deploy behind a TLS proxy. A mismatch makes all clients share the proxy address.

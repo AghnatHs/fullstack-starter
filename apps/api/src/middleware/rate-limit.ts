@@ -41,7 +41,7 @@ export function rateLimit(options: {
 
     if (!result.allowed) {
       throw new AppError(429, 'Too many requests', {
-        'Retry-After': String(result.retryAfterSeconds),
+        headers: { 'Retry-After': String(result.retryAfterSeconds) },
       });
     }
 

@@ -71,6 +71,10 @@ beforeAll(() => {
         file(`apps/${app}/src/module/${business}/${path}`, 'export const value = 1;');
       }
     }
+    for (const path of ['domain/model.ts', 'domain/note.ts', 'features/create.ts', 'routes.ts']) {
+      file(`apps/api/src/module/billing/${path}`, 'export const value = 1;');
+    }
+    file('apps/api/src/lib/errors.ts', 'export class AppError extends Error {}');
     for (const path of [
       'app.ts',
       'lib/utility.ts',
@@ -145,6 +149,98 @@ const cases: Case[] = [
     'feature-specific middleware',
     'apps/api/src/module/billing/middleware/auth.ts',
     "import '../service';",
+  ],
+  [
+    'domain cannot import features',
+    'apps/api/src/module/billing/domain/model.ts',
+    "import '../features/create';",
+    'moduleLayering',
+  ],
+  [
+    'domain cannot import routes',
+    'apps/api/src/module/billing/domain/model.ts',
+    "import '../routes';",
+    'moduleLayering',
+  ],
+  [
+    'domain cannot import the public index',
+    'apps/api/src/module/billing/domain/model.ts',
+    "import '..';",
+    'moduleLayering',
+  ],
+  [
+    'domain cannot import the database package',
+    'apps/api/src/module/billing/domain/model.ts',
+    "import '@starter/db';",
+    'moduleLayering',
+  ],
+  [
+    'domain cannot import another business module',
+    'apps/api/src/module/billing/domain/model.ts',
+    "import '../../checkout';",
+    'moduleLayering',
+  ],
+  [
+    'domain cannot import technical lib',
+    'apps/api/src/module/billing/domain/model.ts',
+    "import '../../../lib/utility';",
+    'moduleLayering',
+  ],
+  [
+    'domain cannot import the HTTP framework',
+    'apps/api/src/module/billing/domain/model.ts',
+    "import { Hono } from 'hono';",
+    'moduleLayering',
+  ],
+  [
+    'domain cannot import the ORM',
+    'apps/api/src/module/billing/domain/model.ts',
+    "import { sql } from 'drizzle-orm';",
+    'moduleLayering',
+  ],
+  ['domain may import domain', 'apps/api/src/module/billing/domain/model.ts', "import './note';"],
+  [
+    'domain may import the shared domain error',
+    'apps/api/src/module/billing/domain/model.ts',
+    "import '../../../lib/errors';",
+  ],
+  [
+    'domain may import shared contracts',
+    'apps/api/src/module/billing/domain/model.ts',
+    "import '@starter/shared';",
+  ],
+  [
+    'features cannot import routes',
+    'apps/api/src/module/billing/features/create.ts',
+    "import '../routes';",
+    'moduleLayering',
+  ],
+  [
+    'features cannot import the public index',
+    'apps/api/src/module/billing/features/create.ts',
+    "import '..';",
+    'moduleLayering',
+  ],
+  [
+    'features may import domain',
+    'apps/api/src/module/billing/features/create.ts',
+    "import '../domain/note';",
+  ],
+  [
+    'features may use the database executor',
+    'apps/api/src/module/billing/features/create.ts',
+    "import '@starter/db';",
+  ],
+  [
+    'routes may import features',
+    'apps/api/src/module/billing/routes.ts',
+    "import './features/create';",
+  ],
+  [
+    'routes cannot import the public index',
+    'apps/api/src/module/billing/routes.ts',
+    "import '.';",
+    'moduleLayering',
   ],
   [
     'named public exports',

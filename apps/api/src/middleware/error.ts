@@ -1,14 +1,33 @@
+import type { ErrorResponse } from '@starter/shared/http';
 import type { ErrorHandler, NotFoundHandler } from 'hono';
 import { AppError } from '../lib/errors';
 
 export const handleError: ErrorHandler = (error, c) => {
   if (error instanceof AppError) {
     for (const [name, value] of Object.entries(error.headers ?? {})) c.header(name, value);
-    return c.json({ error: error.message }, error.status);
+    const body: ErrorResponse = {
+      success: false,
+      statusCode: error.status,
+      message: error.message,
+      ...(error.errors?.length ? { errors: [...error.errors] } : {}),
+    };
+    return c.json(body, error.status);
   }
 
   console.error(error);
-  return c.json({ error: 'Internal server error' }, 500);
+  const body: ErrorResponse = {
+    success: false,
+    statusCode: 500,
+    message: 'Internal server error',
+  };
+  return c.json(body, 500);
 };
 
-export const handleNotFound: NotFoundHandler = (c) => c.json({ error: 'Not found' }, 404);
+export const handleNotFound: NotFoundHandler = (c) => {
+  const body: ErrorResponse = {
+    success: false,
+    statusCode: 404,
+    message: 'Not found',
+  };
+  return c.json(body, 404);
+};

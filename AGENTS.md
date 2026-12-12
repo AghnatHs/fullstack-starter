@@ -6,8 +6,8 @@ Use [README.md](README.md) for environment setup and operational constraints. Di
 
 ## Working sequence
 
-1. Identify the owning module and read its public index and relevant implementation before editing. For a new capability, choose its business name and intended public operations first.
-2. Follow the architecture conventions across every affected caller, contract, and table. Keep the starter free of sample business modules and mandatory empty layers.
+1. Identify the owning module, its domain model, and its public operations before editing. For a new capability, choose its business name and intended use cases first.
+2. Follow the architecture conventions across every affected caller, contract, and table. Keep the starter free of sample business modules and mandatory empty layers; add `domain/` and `features/` only when a real invariant or operation needs them.
 3. Verify the changed behavior, then run the repository quality command. Import-policy changes also require the lint rule's behavior tests. Report checks actually run and any unavailable runtime prerequisites.
 4. Update the architecture document when conventions change; keep this entrypoint a pointer rather than a duplicate rulebook.
 
