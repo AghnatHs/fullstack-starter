@@ -23,6 +23,7 @@ ENV WEB_DIST_DIR=/app/apps/web/dist
 COPY --from=dependencies --chown=bun:bun /app /app
 COPY --chown=bun:bun apps/api/src ./apps/api/src
 COPY --chown=bun:bun packages/db/src ./packages/db/src
+COPY --chown=bun:bun packages/db/migrations ./packages/db/migrations
 COPY --chown=bun:bun packages/shared/src ./packages/shared/src
 COPY --from=web --chown=bun:bun /app/apps/web/dist ./apps/web/dist
 USER bun

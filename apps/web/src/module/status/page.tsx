@@ -1,4 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { RefreshCw } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  ErrorNotice,
+  PageHeader,
+  Panel,
+  SummaryCell,
+  SummaryGrid,
+  TableSkeleton,
+} from '../../components/ui';
 import { healthQuery, readinessQuery } from './queries';
 
 export function StatusPage() {
@@ -8,59 +19,112 @@ export function StatusPage() {
   const fetching = health.isFetching || readiness.isFetching;
   const failed = health.isError || readiness.isError;
 
+  const healthBadge = health.isPending ? (
+    <Badge tone="neutral">Checking</Badge>
+  ) : health.isError ? (
+    <Badge tone="danger">Unavailable</Badge>
+  ) : (
+    <Badge tone="success">Healthy</Badge>
+  );
+
+  const readinessBadge = readiness.isPending ? (
+    <Badge tone="neutral">Checking</Badge>
+  ) : readiness.isError ? (
+    <Badge tone="danger">Unknown</Badge>
+  ) : readiness.data?.status === 'ready' ? (
+    <Badge tone="success">Ready</Badge>
+  ) : (
+    <Badge tone="warning">Not ready</Badge>
+  );
+
   return (
-    <main>
-      <h1>Fullstack Bun Starter</h1>
-      <h2>Service status</h2>
-      <div aria-live="polite" aria-atomic="true" aria-busy={fetching}>
-        <dl>
-          <dt>API health</dt>
-          <dd>
-            {health.isPending
-              ? 'Checking API health...'
-              : health.isError
-                ? 'Unavailable. Could not retrieve a valid response. The API may be unavailable.'
-                : 'Healthy'}
-          </dd>
-          <dt>Database readiness</dt>
-          <dd>
-            {readiness.isPending
-              ? 'Checking database readiness...'
-              : readiness.isError
-                ? 'Unknown. Could not retrieve a valid response. The API may be unavailable.'
-                : readiness.data.status === 'ready'
-                  ? 'Ready. Database is reachable.'
-                  : 'Not ready. Database is unavailable.'}
-          </dd>
-        </dl>
-      </div>
-      <p>The API health check does not depend on the database.</p>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!fetching) void queryClient.invalidateQueries({ queryKey: ['status'] });
-        }}
-      >
-        <button type="submit" disabled={fetching}>
-          {fetching ? 'Checking status...' : 'Refresh status'}
-        </button>
-      </form>
-      <p role="status">
-        {fetching
-          ? 'Checking API health and database readiness...'
-          : failed
-            ? 'Status check failed. Refresh to try again.'
-            : 'Status reflects the most recent check. Refresh to check again.'}
-      </p>
-      <h2>API responses</h2>
-      <ul>
-        <li>
-          <a href="/api/health">API health JSON</a>
-        </li>
-        <li>
-          <a href="/api/ready">Database readiness JSON</a>
-        </li>
-      </ul>
-    </main>
+    <div className="space-y-3.5">
+      <PageHeader
+        breadcrumb="System"
+        title="Status"
+        description="The liveness check does not use the database. The readiness check does."
+        actions={
+          <Button
+            variant="secondary"
+            loading={fetching}
+            onClick={() => void queryClient.invalidateQueries({ queryKey: ['status'] })}
+          >
+            <RefreshCw className="size-3.5" aria-hidden="true" />
+            {fetching ? 'Checking...' : 'Refresh'}
+          </Button>
+        }
+      />
+
+      <SummaryGrid>
+        <SummaryCell label="API health" value={healthBadge} />
+        <SummaryCell label="Database readiness" value={readinessBadge} />
+      </SummaryGrid>
+
+      {failed ? <ErrorNotice message="A status check failed. Refresh to try again." /> : null}
+
+      <Panel title="Checks" description="Live results from the API health and readiness endpoints.">
+        {health.isPending || readiness.isPending ? (
+          <TableSkeleton columns={4} label="Checking API health and database readiness..." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Check</th>
+                  <th scope="col">State</th>
+                  <th scope="col">Detail</th>
+                  <th scope="col">Endpoint</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="font-semibold">API health</td>
+                  <td>{healthBadge}</td>
+                  <td>
+                    {health.isError
+                      ? 'The API did not return a valid health response.'
+                      : 'The API process answers requests.'}
+                  </td>
+                  <td>
+                    <a
+                      href="/api/health"
+                      className="font-mono text-body-sm text-brand-70 underline-offset-2 hover:underline"
+                    >
+                      /api/health
+                    </a>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="font-semibold">Database readiness</td>
+                  <td>{readinessBadge}</td>
+                  <td>
+                    {readiness.isError
+                      ? 'The API did not return a valid readiness response.'
+                      : readiness.data?.status === 'ready'
+                        ? 'The database accepts queries.'
+                        : 'The database is unavailable.'}
+                  </td>
+                  <td>
+                    <a
+                      href="/api/ready"
+                      className="font-mono text-body-sm text-brand-70 underline-offset-2 hover:underline"
+                    >
+                      /api/ready
+                    </a>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p role="status" className="border-t border-stroke-2 px-3 py-2 text-caption text-fg-3">
+          {fetching
+            ? 'The status check is in progress.'
+            : failed
+              ? 'The status is unknown. Refresh to try again.'
+              : 'The status reflects the most recent check.'}
+        </p>
+      </Panel>
+    </div>
   );
 }

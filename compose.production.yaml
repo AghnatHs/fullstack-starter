@@ -36,6 +36,8 @@ services:
     environment:
       NODE_ENV: production
       API_PORT: "3100"
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Set a random AUTH_JWT_SECRET with at least 32 characters}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       DATABASE_URL: postgresql://${POSTGRES_USER:-starter}:${POSTGRES_PASSWORD:?Set a strong URL-safe POSTGRES_PASSWORD for production}@postgres:5432/${POSTGRES_DB:-starter}
       REDIS_URL: redis://redis:6379
       WEB_DIST_DIR: /app/apps/web/dist

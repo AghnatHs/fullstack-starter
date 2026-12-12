@@ -1,0 +1,236 @@
+@import "tailwindcss";
+
+/* Dense operational console. Tokens come from DESIGN.md. */
+@theme {
+  --color-brand-30: #0a4a82;
+  --color-brand-60: #115ea3;
+  --color-brand-70: #0f6cbd;
+  --color-brand-140: #b4d6fa;
+  --color-brand-150: #cfe4fa;
+  --color-brand-160: #eff6fc;
+  --color-fg-1: #1b1b1b;
+  --color-fg-2: #424242;
+  --color-fg-3: #616161;
+  --color-fg-4: #8a8a8a;
+  --color-fg-disabled: #bdbdbd;
+  --color-surface-1: #ffffff;
+  --color-surface-2: #fafafa;
+  --color-surface-3: #f3f3f3;
+  --color-surface-4: #f0f0f0;
+  --color-surface-5: #ebebeb;
+  --color-surface-hover: #f5f5f5;
+  --color-surface-selected: #eff6fc;
+  --color-stroke-1: #d1d1d1;
+  --color-control-stroke: #767676;
+  --color-stroke-2: #e0e0e0;
+  --color-stroke-3: #ededed;
+  --color-neutral-fg: #525252;
+  --color-neutral-bg: #f0f0f0;
+  --color-neutral-bd: #e0e0e0;
+  --color-warning-fg: #835c00;
+  --color-warning-bg: #fff4ce;
+  --color-warning-bd: #f7e39b;
+  --color-success-fg: #0e6b0e;
+  --color-success-bg: #f1faf1;
+  --color-success-bd: #dff6dd;
+  --color-danger-fg: #b10e1c;
+  --color-danger-bg: #fdf3f4;
+  --color-danger-bd: #f1bbbc;
+  --color-danger-hover: #8f0b16;
+  --color-info-fg: #0f6cbd;
+  --color-info-bg: #eff6fc;
+  --color-info-bd: #cfe4fa;
+
+  --font-sans:
+    Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-mono: SFMono-Regular, "Cascadia Mono", Consolas, "Liberation Mono", Menlo, monospace;
+
+  --text-micro: 10px;
+  --text-micro--line-height: 14px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 18px;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-label: 12px;
+  --text-label--line-height: 16px;
+  --text-button: 13px;
+  --text-button--line-height: 1;
+  --text-section: 14px;
+  --text-section--line-height: 20px;
+  --text-subtitle: 16px;
+  --text-subtitle--line-height: 22px;
+  --text-title: 20px;
+  --text-title--line-height: 26px;
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 8px;
+
+  --shadow-overlay: 0 0 2px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.14);
+  --shadow-elevated: 0 0 2px rgb(0 0 0 / 0.12), 0 4px 8px rgb(0 0 0 / 0.14);
+  --shadow-modal: 0 0 2px rgb(0 0 0 / 0.12), 0 8px 16px rgb(0 0 0 / 0.16);
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    @apply bg-surface-3 font-sans text-body text-fg-1 antialiased;
+    font-synthesis: none;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-semibold;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-70);
+    outline-offset: 1px;
+  }
+
+  ::selection {
+    background: var(--color-brand-160);
+    color: var(--color-brand-30);
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md border border-transparent px-3 text-button font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-70 disabled:cursor-not-allowed disabled:opacity-50 max-lg:min-h-11;
+  }
+
+  .btn-primary {
+    @apply bg-brand-70 text-surface-1 hover:bg-brand-60 active:bg-brand-30;
+  }
+
+  .btn-secondary {
+    @apply border-control-stroke bg-surface-1 text-fg-1 hover:border-fg-4 hover:bg-surface-hover;
+  }
+
+  .btn-ghost {
+    @apply text-fg-2 hover:bg-surface-hover;
+  }
+
+  .btn-danger {
+    @apply bg-danger-fg text-surface-1 hover:bg-danger-hover;
+  }
+
+  .btn-danger-outline {
+    @apply border-danger-bd bg-surface-1 text-danger-fg hover:bg-danger-bg;
+  }
+
+  .field {
+    @apply min-h-8 w-full rounded-md border border-control-stroke bg-surface-1 px-2 py-1.5 text-body text-fg-1 placeholder:text-fg-3 focus:border-brand-70 focus:outline-1 focus:outline-brand-70 focus:outline-offset-1 disabled:cursor-not-allowed disabled:bg-surface-4 disabled:text-fg-3 max-lg:min-h-11;
+  }
+
+  .panel {
+    @apply min-w-0 rounded-md border border-stroke-2 bg-surface-1;
+  }
+
+  .nav-heading {
+    @apply mx-2.5 mt-3.5 mb-1 text-label font-semibold text-fg-3;
+  }
+
+  .nav-link {
+    @apply flex min-h-9 items-center gap-2 rounded-md px-2.5 text-body text-fg-2 hover:bg-surface-hover max-lg:min-h-11;
+  }
+
+  .nav-link[aria-current="page"] {
+    @apply bg-brand-160 font-semibold text-brand-30;
+  }
+
+  .badge {
+    @apply inline-flex h-[22px] items-center gap-1 rounded-full border px-2 text-[11px] font-semibold leading-4 whitespace-nowrap;
+  }
+
+  .badge-neutral {
+    @apply border-neutral-bd bg-neutral-bg text-neutral-fg;
+  }
+
+  .badge-info {
+    @apply border-info-bd bg-info-bg text-info-fg;
+  }
+
+  .badge-success {
+    @apply border-success-bd bg-success-bg text-success-fg;
+  }
+
+  .badge-warning {
+    @apply border-warning-bd bg-warning-bg text-warning-fg;
+  }
+
+  .badge-danger {
+    @apply border-danger-bd bg-danger-bg text-danger-fg;
+  }
+
+  .tag {
+    @apply inline-flex h-5 items-center rounded-md border border-stroke-2 bg-surface-2 px-2 text-[11px] font-medium whitespace-nowrap text-fg-2;
+  }
+
+  .data-table {
+    @apply w-full border-collapse text-left;
+  }
+
+  .data-table thead th {
+    @apply sticky top-0 z-10 h-[34px] whitespace-nowrap border-b border-stroke-3 bg-surface-2 px-3 text-[11px] font-semibold tracking-[0.04em] text-fg-3 uppercase;
+  }
+
+  .data-table tbody td {
+    @apply h-9 border-b border-stroke-3 px-3 text-body text-fg-2;
+  }
+
+  .data-table tbody tr:hover {
+    @apply bg-surface-hover;
+  }
+
+  .data-table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+
+  .summary-grid {
+    @apply grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-px overflow-hidden rounded-md border border-stroke-2 bg-stroke-2;
+  }
+
+  .summary-cell {
+    @apply bg-surface-1 p-3;
+  }
+
+  .summary-label {
+    @apply text-micro font-semibold tracking-[0.05em] text-fg-3 uppercase;
+  }
+
+  .summary-value {
+    @apply mt-1 text-body font-semibold text-fg-1;
+  }
+
+  .skeleton {
+    @apply block animate-pulse rounded-sm bg-surface-4;
+  }
+
+  .visually-hidden {
+    @apply absolute -m-px h-px w-px overflow-hidden border-0 p-0 whitespace-nowrap;
+    clip: rect(0, 0, 0, 0);
+  }
+}
+
+@media (max-width: 560px) {
+  .data-table {
+    min-width: 620px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto;
+    transition-duration: 0.01ms;
+  }
+}

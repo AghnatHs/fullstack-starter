@@ -7,17 +7,21 @@ A fullstack starter project with a React + Vite single-page app, a Hono API, Pos
 You need Bun 1.4 and Docker with Compose v2 (`--wait`).
 
 ```sh
-cp .env.example .env
-bun install
-docker compose up -d --wait
-bun run dev
+ cp .env.example .env
+ bun install
+ docker compose up -d --wait
+ bun run db:migrate
+ bun run db:seed
+ bun run dev
 ```
 
 Open http://localhost:3000. Vite forwards `/api` to the API. The API also answers http://localhost:3100/api/health and http://localhost:3100/api/ready.
 
+The seed command creates the admin user from `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`. Set both in `.env` before you run it. The example values are for local development only.
+
 Compose runs Postgres on `127.0.0.1:5432`, Valkey on `127.0.0.1:6379`, and S3Mock on `127.0.0.1:9090`. S3Mock creates `S3_BUCKET` at startup. To use other host ports, set `POSTGRES_PORT`, `REDIS_PORT`, or `S3_PORT` and update the matching `DATABASE_URL`, `REDIS_URL`, or `S3_ENDPOINT`.
 
-The API requires `DATABASE_URL` and `REDIS_URL` and does not start without them. Vite, the API, and the preview script load the root `.env`. If you change `POSTGRES_USER`, `POSTGRES_PASSWORD`, or `POSTGRES_DB`, update `DATABASE_URL`. If you change `API_PORT`, update `API_INTERNAL_URL`. Defaults are `WEB_PORT=3000` and `API_PORT=3100`. Use URL-safe credentials, or percent-encode them in the URL.
+The API requires `DATABASE_URL`, `REDIS_URL`, and `AUTH_JWT_SECRET` and does not start without them. Set `AUTH_JWT_SECRET` to at least 32 random characters. Vite, the API, and the preview script load the root `.env`. If you change `POSTGRES_USER`, `POSTGRES_PASSWORD`, or `POSTGRES_DB`, update `DATABASE_URL`. If you change `API_PORT`, update `API_INTERNAL_URL`. Defaults are `WEB_PORT=3000` and `API_PORT=3100`. Use URL-safe credentials, or percent-encode them in the URL.
 
 The example database and S3 credentials are for local development only. S3Mock accepts any credentials.
 
@@ -26,17 +30,60 @@ Run one app with `bun run dev:api` or `bun run dev:web`. Run `bun run preview` t
 ## Layout
 
 - `apps/web` (`@starter/web`): Core frontend with React, Vite, React Router, and TanStack Query. The build output is static files in `apps/web/dist`.
-- `apps/api` (`@starter/api`): Core backend API. It serves the built SPA when you set `WEB_DIST_DIR`. Only this package imports the database package or the S3 client.
-- `packages/shared` (`@starter/shared/<name>`): Client-safe contracts shared by the web and API. `@starter/shared/health` contains the health and readiness schemas.
-- `packages/db` (`@starter/db`): Drizzle schema, Bun SQL connection, and migration tooling.
+- `apps/api` (`@starter/api`): Core backend API. It serves the built SPA when you set `WEB_DIST_DIR`. Only this package imports the database package or the S3 client. The `auth` module is the full domain and use-case example.
+- `packages/shared` (`@starter/shared/<name>`): Client-safe contracts shared by the web and API. `@starter/shared/auth` contains the auth and RBAC schemas. `@starter/shared/health` contains the health and readiness schemas.
+- `packages/db` (`@starter/db`): Drizzle schema, Bun SQL connection, seed script, and migration tooling.
 
 ## Business-first development
 
-Application features live in `apps/api/src/module/<name>/` and `apps/web/src/module/<name>/`. The `health` API and `status` screen show how to wire a small slice through public indices and a shared contract. Larger API modules add rich models under `domain/` and one operation per file under `features/`, with thin routes and an explicit transaction owner. `bun run lint` checks module entrypoints, declared dependencies, browser/server import direction, and inward domain layering.
+Application features live in `apps/api/src/module/<name>/` and `apps/web/src/module/<name>/`. The `health` API and `status` screen show a small slice. The `auth` module shows the full pattern: rich models in `domain/`, one operation per file in `features/`, thin routes, mappers, an explicit transaction owner, and a web module. `bun run lint` checks module entrypoints, declared dependencies, browser/server import direction, and inward domain layering.
 
 JSON responses use the shared envelope from `@starter/shared/http`: `{ success, statusCode, message, data? }` for success and `{ success: false, statusCode, message, errors? }` for failures. The `health` and `ready` endpoints follow it, and the `status` queries parse it.
 
+The web console follows [DESIGN.md](DESIGN.md). The design uses dense tables, white surfaces, hairline borders, and one blue accent. It uses Tailwind CSS 4 and Lucide icons.
+
 Read [ARCHITECTURE.md](ARCHITECTURE.md) before adding a feature or changing module interactions. It covers placement, use cases, domain models, mappers, public operations, transactions, and the feature-development checklist. Coding agents start at [AGENTS.md](AGENTS.md); [CLAUDE.md](CLAUDE.md) links to the same guidance.
+
+## Authentication and RBAC
+
+The `auth` module uses token-based access control.
+
+- The access token is a signed JWT. It expires after 15 minutes. It carries only the user ID.
+- The refresh token is an opaque random value. It expires after 7 days. The database stores only its SHA-256 hash.
+- Refresh rotates the token. The old token is revoked in the same transaction.
+- The browser keeps the refresh token in an HttpOnly cookie. The access token stays in memory.
+- A user has roles. A role has permissions. Each request reads the current roles and permissions from the database.
+- The `admin` and `member` roles are system roles. You can change their permissions. You cannot rename or delete them.
+- The last admin cannot lose the admin role.
+
+Endpoints:
+
+| Method | Path                              | Permission          |
+| ------ | --------------------------------- | ------------------- |
+| POST   | `/api/auth/login`                 | Public              |
+| POST   | `/api/auth/refresh`               | Refresh token       |
+| POST   | `/api/auth/logout`                | Refresh token       |
+| GET    | `/api/auth/me`                    | Authenticated       |
+| GET    | `/api/auth/permissions`           | `auth.roles.read`   |
+| GET    | `/api/auth/roles`                 | `auth.roles.read`   |
+| POST   | `/api/auth/roles`                 | `auth.roles.manage` |
+| PATCH  | `/api/auth/roles/:id`             | `auth.roles.manage` |
+| DELETE | `/api/auth/roles/:id`             | `auth.roles.manage` |
+| PUT    | `/api/auth/roles/:id/permissions` | `auth.roles.manage` |
+| GET    | `/api/auth/users`                 | `auth.users.read`   |
+| POST   | `/api/auth/users`                 | `auth.users.manage` |
+| PUT    | `/api/auth/users/:id/roles`       | `auth.users.manage` |
+
+Required environment:
+
+| Variable              | Purpose                                                   |
+| --------------------- | --------------------------------------------------------- |
+| `AUTH_JWT_SECRET`     | Signs access tokens. Use at least 32 random characters.   |
+| `AUTH_COOKIE_SECURE`  | Set to `true` behind HTTPS.                               |
+| `SEED_ADMIN_EMAIL`    | Email for the first admin.                                |
+| `SEED_ADMIN_PASSWORD` | Password for the first admin. Use at least 12 characters. |
+
+The web console uses Tailwind CSS 4 and Lucide icons. Open `/login` to sign in.
 
 ## Rate limiting
 
@@ -58,7 +105,14 @@ In production the API serves the Vite build from `WEB_DIST_DIR`. HTML has `Cache
 
 ## Schema and migrations
 
-The starter has no tables and no migrations. On this pristine state, `bun run db:migrate` reports that there is nothing to apply.
+The `auth` module has six tables in one committed migration. Apply it, then seed the permission catalog, the system roles, and the first admin:
+
+```sh
+bun run db:migrate
+bun run db:seed
+```
+
+The seed is safe to run again. It does not reset role permissions or user roles.
 
 Define each module's tables in `packages/db/src/schema/<name>.ts` and re-export them from `packages/db/src/schema.ts`. Then generate and review the SQL:
 
@@ -79,22 +133,35 @@ bun run quality
 
 ## Production Compose
 
-`compose.production.yaml` is a separate stack with Postgres 18, Valkey 8, and a non-root Bun API. The API image builds the SPA in a separate stage and copies only the Vite output into the runtime image. One Bun process serves `/api/*` and the SPA.
+`compose.production.yaml` is a separate stack with Postgres 19, Valkey 9, and a non-root Bun API. The API image builds the SPA in a separate stage and copies only the Vite output into the runtime image. One Bun process serves `/api/*` and the SPA.
 
-Supply a long, random, URL-safe database password. This command does not read the development `.env`:
+Supply a long, random, URL-safe database password and an auth secret. This command does not read the development `.env`:
 
 ```sh
 POSTGRES_PASSWORD='<your-long-random-URL-safe-password>' \
+AUTH_JWT_SECRET='<your-random-auth-secret-with-32-or-more-characters>' \
   docker compose --env-file /dev/null -f compose.production.yaml up -d --build --wait
 ```
 
-Production refuses to start without `POSTGRES_PASSWORD`. `POSTGRES_USER` and `POSTGRES_DB` default to `starter`. Keep these values stable for an existing volume. Do not commit secrets or bake `.env` into images.
+Production refuses to start without `POSTGRES_PASSWORD` and `AUTH_JWT_SECRET`. `POSTGRES_USER` and `POSTGRES_DB` default to `starter`. Keep these values stable for an existing volume. Do not commit secrets or bake `.env` into images.
+
+Apply the database migration and seed the first admin:
+
+```sh
+docker compose --env-file /dev/null -f compose.production.yaml exec api bun run --cwd packages/db migrate
+docker compose --env-file /dev/null -f compose.production.yaml exec \
+  -e SEED_ADMIN_EMAIL='<admin email>' \
+  -e SEED_ADMIN_PASSWORD='<admin password with 12 or more characters>' \
+  api bun run --cwd packages/db seed
+```
+
+Set `AUTH_COOKIE_SECURE=true` when a TLS proxy handles HTTPS. The included stack serves plain HTTP, so its default is `false`.
 
 Open http://localhost:8080. Only the API publishes a host port, bound to loopback. Set `PROXY_PORT` to change it. `TRUSTED_PROXIES` must name your TLS proxy if it forwards `X-Forwarded-For`.
 
-Both stacks use `postgres:18-alpine` with a `postgres18_data` volume at `/var/lib/postgresql`.
+Both stacks use `postgres:19-alpine` with a `postgres18_data` volume at `/var/lib/postgresql`.
 
-This stack serves plain HTTP for a local production-like deployment. A public deployment needs a TLS reverse proxy and explicit network exposure. Cloud provisioning, TLS automation, authentication, backups, and monitoring are not included. Public status endpoints are not access control for future routes.
+This stack serves plain HTTP for a local production-like deployment. A public deployment needs a TLS reverse proxy and explicit network exposure. Cloud provisioning, TLS automation, backups, and monitoring are not included. Public status endpoints are not access control for future routes.
 
 ## Data and shutdown
 

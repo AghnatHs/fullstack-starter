@@ -11,6 +11,21 @@ Use [README.md](README.md) for environment setup and operational constraints. Di
 3. Verify the changed behavior, then run the repository quality command. Import-policy changes also require the lint rule's behavior tests. Report checks actually run and any unavailable runtime prerequisites.
 4. Update the architecture document when conventions change; keep this entrypoint a pointer rather than a duplicate rulebook.
 
+## Web UI
+
+Before you change the web app, read [DESIGN.md](DESIGN.md). It is the source of truth for tokens, layout, tables, forms, and states. Use Tailwind CSS 4 and Lucide icons.
+
+## Writing
+
+When you write comments, documentation, PRDs, BRDs, or Markdown files, use ASD-STE100 Simplified Technical English.
+
+- Use short sentences. Maximum 20 words for procedures. Maximum 25 words for descriptions.
+- Write one topic per sentence.
+- Use active voice and simple present tense.
+- Use approved vocabulary only. One word has one meaning.
+- Do not use idioms or ambiguous words.
+- Use the same term for the same thing.
+
 ## Agent skills
 
 ### Issue tracker

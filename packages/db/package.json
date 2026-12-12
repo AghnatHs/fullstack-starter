@@ -9,9 +9,11 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "generate": "bun --env-file=../../.env run drizzle-kit generate",
-    "migrate": "bun --env-file=../../.env src/migrate.ts"
+    "migrate": "bun --env-file=../../.env src/migrate.ts",
+    "seed": "bun --env-file=../../.env src/seed.ts"
   },
   "dependencies": {
+    "@starter/shared": "workspace:*",
     "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {

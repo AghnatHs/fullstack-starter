@@ -30,5 +30,6 @@
     }
   },
   "linter": { "enabled": true },
-  "assist": { "enabled": false }
+  "assist": { "enabled": false },
+  "tailwind": { "stylesheet": "apps/web/src/styles.css" }
 }

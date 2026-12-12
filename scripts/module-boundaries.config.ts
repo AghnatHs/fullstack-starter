@@ -7,9 +7,11 @@ export type ModuleEdges = Record<
 
 export const moduleEdges: ModuleEdges = {
   api: {
+    auth: [],
     health: [],
   },
   web: {
+    auth: [],
     status: [],
   },
 };

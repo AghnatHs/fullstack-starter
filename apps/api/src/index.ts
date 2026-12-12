@@ -41,7 +41,9 @@ redis.onclose = (error) => {
 void connectRedis();
 
 const app = createApp({
+  auth: config.auth,
   checkDatabase: database.check,
+  db: database.db,
   rateLimiter: createRateLimiter(redis, config.rateLimit),
   trustedProxies: config.trustedProxies,
   webDistDir: config.webDistDir,

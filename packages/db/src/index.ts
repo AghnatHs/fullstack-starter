@@ -4,6 +4,9 @@ import { type BunSQLDatabase, type BunSQLQueryResultHKT, drizzle } from 'drizzle
 import type { PgTransaction } from 'drizzle-orm/pg-core';
 import * as schema from './schema';
 
+export * from './schema';
+export { and, count, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+
 export function createDatabase(url: string) {
   const client = new SQL(url, {
     connectionTimeout: 2,

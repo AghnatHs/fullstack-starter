@@ -63,6 +63,54 @@ apps/api/src/module/orders/
 
 `features/create-order.ts` and `features/cancel-order.ts` are single operations. `features/checkout.ts` coordinates several operations as one business process. `domain/order.ts` owns the invariants. Add files when behavior needs them, not to satisfy a template. Avoid application-wide `services/`, `controllers/`, and `repositories/` directories for business code.
 
+## Reference module: auth
+
+`apps/api/src/module/auth/` is the full example. It shows every layer.
+
+```text
+apps/api/src/module/auth/
+  index.ts
+  routes.ts
+  middleware.ts
+  token.ts
+  session.ts
+  auth.queries.ts
+  domain/
+    auth-user.ts
+    role.ts
+    auth.mapper.ts
+    auth.domain-service.ts
+  features/
+    login.ts
+    refresh-session.ts
+    logout.ts
+    get-current-user.ts
+    list-permissions.ts
+    list-roles.ts
+    create-role.ts
+    update-role.ts
+    set-role-permissions.ts
+    delete-role.ts
+    list-users.ts
+    create-user.ts
+    set-user-roles.ts
+```
+
+- `domain/` holds `AuthUser`, `Role`, the mappers, and the last-admin rule.
+- `features/` holds one operation per file. A multi-write operation opens one transaction.
+- `routes.ts` validates input and shapes responses. It has no business rules.
+- `token.ts` signs 15-minute access tokens and creates 7-day refresh tokens.
+- `auth.queries.ts` reads roles and permissions from the database on each request.
+- `packages/shared/src/auth/` holds the client-safe contracts and the permission catalog.
+- `packages/db/src/schema/auth.ts` owns the six auth tables.
+- `apps/web/src/module/auth/` holds the login, overview, role, and user screens.
+
+The seed creates the `admin` and `member` roles. A system role cannot be renamed or deleted. Its permissions can change. The last admin cannot lose the admin role.
+
+## Web design
+
+Read [DESIGN.md](DESIGN.md) before you change a web screen. It defines the tokens, typography, layout, table, form, and state rules. Use Tailwind CSS 4 utilities and the shared atoms in `apps/web/src/components/ui.tsx`. Use Lucide icons for functional actions.
+
 ## Layer contract
 
 Dependencies point inward. `routes.ts` may import `features/`, `domain/`, module-local helpers, application `lib/`, and shared contracts. `features/` may import `domain/`, the database executor, application `lib/`, and shared contracts. `domain/` may import only its own domain files, `@starter/shared`, and `DomainError` from `lib/errors.ts`.
