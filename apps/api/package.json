@@ -13,7 +13,7 @@
     "@hono/bun": "^1.0.1",
     "@starter/db": "workspace:*",
     "@starter/shared": "workspace:*",
-    "hono": "^4.13.23",
+    "hono": "^5.0.1",
     "jose": "^6.3.1",
     "zod": "^4.6.7"
   }
