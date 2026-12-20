@@ -10,10 +10,10 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",
-    "@hono/bun": "^1.0.1",
+    "@hono/bun": "^1.0.2",
     "@starter/db": "workspace:*",
     "@starter/shared": "workspace:*",
-    "hono": "^5.0.1",
+    "hono": "^5.0.3",
     "jose": "^6.3.1",
     "zod": "^4.6.7"
   }
