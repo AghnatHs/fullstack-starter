@@ -42,7 +42,7 @@ void connectRedis();
 
 const app = createApp({
   auth: config.auth,
-  checkDatabase: database.check,
+  checkDatabase: () => database.check(),
   db: database.db,
   rateLimiter: createRateLimiter(redis, config.rateLimit),
   trustedProxies: config.trustedProxies,
@@ -66,5 +66,8 @@ async function shutdown() {
   await database.close();
   process.exit(0);
 }
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+function requestShutdown() {
+  void shutdown();
+}
+process.on('SIGINT', requestShutdown);
+process.on('SIGTERM', requestShutdown);

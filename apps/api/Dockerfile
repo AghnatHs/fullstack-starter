@@ -1,4 +1,4 @@
-FROM oven/bun:1.4 AS manifests
+FROM oven/bun:1.5 AS manifests
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/api/package.json ./apps/api/package.json
@@ -16,7 +16,7 @@ COPY apps/web ./apps/web
 COPY packages/shared ./packages/shared
 RUN bun run --cwd apps/web build
 
-FROM oven/bun:1.4 AS runtime
+FROM oven/bun:1.5 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 ENV WEB_DIST_DIR=/app/apps/web/dist

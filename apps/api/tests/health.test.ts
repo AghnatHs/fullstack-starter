@@ -4,9 +4,7 @@ import { createTestApp } from './test-app';
 describe('health endpoints', () => {
   test('liveness stays available when database access fails', async () => {
     const app = createTestApp({
-      checkDatabase: async () => {
-        throw new Error('Database is offline');
-      },
+      checkDatabase: () => Promise.reject(new Error('Database is offline')),
     });
     const response = await app.request('/api/health');
     expect(response.status).toBe(200);
@@ -22,9 +20,10 @@ describe('health endpoints', () => {
   test('readiness reports outage without leaking credentials and recovers on the next request', async () => {
     let available = false;
     const app = createTestApp({
-      checkDatabase: async () => {
-        if (!available) throw new Error('postgres://admin:private-password@database/internal');
-      },
+      checkDatabase: () =>
+        available
+          ? Promise.resolve()
+          : Promise.reject(new Error('postgres://admin:private-password@database/internal')),
     });
 
     const unavailable = await app.request('/api/ready');

@@ -4,7 +4,7 @@ A fullstack starter project with a React + Vite single-page app, a Hono API, Pos
 
 ## Quick start
 
-You need Bun 1.4 and Docker with Compose v2 (`--wait`).
+You need Bun 1.5 and Docker with Compose v2 (`--wait`).
 
 ```sh
  cp .env.example .env
@@ -129,7 +129,7 @@ Commit the generated files. Applying migrations needs `DATABASE_URL` and a reach
 bun run quality
 ```
 
-`bun run quality` runs `format:check`, `lint`, `typecheck`, `test`, and `build`, in that order. CI runs the same commands with Bun 1.4 and installs with `bun install --frozen-lockfile`. `bun run format` applies formatting. `bun run lint:fix` applies Biome lint and format fixes. `bun install` also installs the pre-commit hook. The hook runs Biome on staged files and stages the fixes. Commit `bun.lock` after an intentional dependency change. The test suite does not need Postgres, Valkey, or S3Mock.
+`bun run quality` runs `format:check`, `lint`, `typecheck`, `test`, and `build`, in that order. It uses Bun's built-in tools: `bun fmt`, `bun lint`, `bun check`, and `bun test`. CI runs the same commands with Bun 1.5 and installs with `bun install --frozen-lockfile`. `bun run format` applies formatting. `bun run lint:fix` applies lint fixes and formatting. `bun install` also installs the pre-commit hook. The hook runs `bun lint --staged --fix` and `bun fmt --staged`, then stages the fixes. Commit `bun.lock` after an intentional dependency change. The test suite does not need Postgres, Valkey, or S3Mock.
 
 ## Production Compose
 

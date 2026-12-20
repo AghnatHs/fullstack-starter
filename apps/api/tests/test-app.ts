@@ -12,7 +12,7 @@ export function createTestApp(overrides: Partial<AppDependencies> = {}) {
     },
     checkDatabase: async () => {},
     db: unusedDatabase,
-    rateLimiter: async () => ({ allowed: true, remaining: 1 }),
+    rateLimiter: () => Promise.resolve({ allowed: true, remaining: 1 }),
     trustedProxies: [],
     logRequests: false,
     ...overrides,
