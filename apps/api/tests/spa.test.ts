@@ -78,9 +78,7 @@ describe('SPA serving', () => {
   test('leaves SPA requests outside the rate limiter', async () => {
     const app = createTestApp({
       webDistDir: distDir,
-      rateLimiter: async () => {
-        throw new Error('should not be called');
-      },
+      rateLimiter: () => Promise.reject(new Error('should not be called')),
     });
 
     expect((await app.request('/')).status).toBe(200);

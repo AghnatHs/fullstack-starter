@@ -23,8 +23,9 @@ function canonicalPath(path: string): string {
 }
 
 function createResolver(rootDirectory: string) {
-  const manifest = ts.readConfigFile(resolve(rootDirectory, 'package.json'), ts.sys.readFile)
-    .config as WorkspaceManifest | undefined;
+  const manifest = ts.readConfigFile(resolve(rootDirectory, 'package.json'), (path) =>
+    ts.sys.readFile(path),
+  ).config as WorkspaceManifest | undefined;
   const patterns = Array.isArray(manifest?.workspaces)
     ? manifest.workspaces
     : (manifest?.workspaces?.packages ?? []);
@@ -35,9 +36,8 @@ function createResolver(rootDirectory: string) {
     ['**/node_modules/**'],
     patterns.map((pattern) => `${pattern}/package.json`),
   )) {
-    const workspace = ts.readConfigFile(file, ts.sys.readFile).config as
-      | { name?: string }
-      | undefined;
+    const workspace = ts.readConfigFile(file, (path) => ts.sys.readFile(path)).config as
+      { name?: string } | undefined;
     if (workspace?.name) workspaces.set(workspace.name, dirname(file));
   }
 
@@ -84,7 +84,7 @@ function createResolver(rootDirectory: string) {
     const directory = dirname(filename);
     const initial = directories.get(directory);
     if (initial) return initial;
-    const configFile = ts.findConfigFile(directory, ts.sys.fileExists);
+    const configFile = ts.findConfigFile(directory, (path) => ts.sys.fileExists(path));
     const key = configFile ?? rootDirectory;
     let configuration = configurations.get(key);
     if (!configuration) {

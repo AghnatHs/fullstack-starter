@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check",
     "generate": "bun --env-file=../../.env run drizzle-kit generate",
     "migrate": "bun --env-file=../../.env src/migrate.ts",
     "seed": "bun --env-file=../../.env src/seed.ts"

@@ -5,8 +5,12 @@ describe('API request policy', () => {
   test('returns 429 with Retry-After once the budget is exhausted', async () => {
     let calls = 0;
     const app = createTestApp({
-      rateLimiter: async () =>
-        calls++ === 0 ? { allowed: true, remaining: 0 } : { allowed: false, retryAfterSeconds: 42 },
+      rateLimiter: () =>
+        Promise.resolve(
+          calls++ === 0
+            ? { allowed: true, remaining: 0 }
+            : { allowed: false, retryAfterSeconds: 42 },
+        ),
     });
 
     const allowed = await app.request('/api/unknown');
@@ -27,9 +31,9 @@ describe('API request policy', () => {
   test('never rate-limits liveness or readiness probes', async () => {
     let limited = false;
     const app = createTestApp({
-      rateLimiter: async () => {
+      rateLimiter: () => {
         limited = true;
-        return { allowed: false, retryAfterSeconds: 60 };
+        return Promise.resolve({ allowed: false, retryAfterSeconds: 60 });
       },
     });
 
@@ -41,9 +45,7 @@ describe('API request policy', () => {
   test('fails closed with 503 when Redis is unavailable', async () => {
     const consoleError = spyOn(console, 'error').mockImplementation(() => {});
     const app = createTestApp({
-      rateLimiter: async () => {
-        throw new Error('Redis connection refused');
-      },
+      rateLimiter: () => Promise.reject(new Error('Redis connection refused')),
     });
 
     const response = await app.request('/api/unknown');

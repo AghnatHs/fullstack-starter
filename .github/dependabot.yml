@@ -28,7 +28,6 @@ updates:
       tooling:
         patterns:
           - "typescript"
-          - "@biomejs/biome"
           - "@types/bun"
           - "vite"
           - "@vitejs/plugin-react"

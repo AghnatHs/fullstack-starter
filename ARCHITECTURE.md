@@ -292,7 +292,7 @@ Inject dependencies explicitly at the point of composition, following `createApp
 
 ## Enforced import rules
 
-`bun run lint` runs Biome's linter and a project script that checks resolved source targets, including configured TypeScript aliases, rather than relying on folder names inside import strings:
+`bun run lint` runs Bun's built-in linter and a project script that checks resolved source targets, including configured TypeScript aliases, rather than relying on folder names inside import strings:
 
 - Code outside a module enters through its public index; same-module implementation imports are allowed.
 - Module public indices use explicit exports.
