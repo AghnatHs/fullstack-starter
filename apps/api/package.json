@@ -9,7 +9,7 @@
     "typecheck": "bun check"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/client-s3": "^3.1192.0",
     "@hono/bun": "^1.0.1",
     "@starter/db": "workspace:*",
     "@starter/shared": "workspace:*",
