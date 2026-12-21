@@ -20,6 +20,16 @@ Before you change the web app, read [DESIGN.md](DESIGN.md). It is the source of 
 
 Generate every Drizzle migration with an explicit name: `bun run db:generate -- --name=<what_it_does>`. Never commit the random name that Drizzle generates, such as `0012_secret_fabian_cortez`. The name must state what the migration does.
 
+## The Seven Rules of Testing
+
+1. Avoid mocks when a real module can run.
+2. Use PGlite for integration tests. PGlite runs PostgreSQL 18 in the process. It needs no Docker and no database server.
+3. Test public behavior, not code structure.
+4. Reproduce a bug in a failing test before you fix the bug.
+5. Keep business logic out of the tests.
+6. Use property-based testing to find missing tests.
+7. Assert the behavior that a user or an auditor can see.
+
 ## Writing
 
 When you write comments, documentation, PRDs, BRDs, or Markdown files, use ASD-STE100 Simplified Technical English.
