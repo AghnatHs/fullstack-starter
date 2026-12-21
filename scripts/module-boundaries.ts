@@ -1,7 +1,25 @@
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import { API, ModuleKind, ModuleResolutionKind, ScriptKind } from 'typescript/async';
+import type { ModuleResolver } from 'typescript/async';
+import {
+  isCallExpression,
+  isExportDeclaration,
+  isExternalModuleReference,
+  isIdentifier,
+  isImportDeclaration,
+  isImportTypeNode,
+  isLiteralTypeNode,
+  isNamespaceExport,
+  isNoSubstitutionTemplateLiteral,
+  isStringLiteral,
+  SyntaxKind,
+} from 'typescript/ast';
+import type { Node } from 'typescript/ast';
+import { serverFS } from 'typescript/fs';
+import type { FileSystemCallbacks, FileSystemEntries } from 'typescript/fs';
+import type { RawCompilerOptions, ResolutionMode } from 'typescript/proto';
 import type { ModuleEdges } from './module-boundaries.config';
 import { moduleApplications, moduleEdges } from './module-boundaries.config';
 
@@ -16,141 +34,229 @@ type WorkspaceManifest = {
 function canonicalPath(path: string): string {
   const absolute = resolve(path);
   try {
-    return ts.sys.realpath?.(absolute) ?? absolute;
+    return realpathSync(absolute);
   } catch {
     return absolute;
   }
 }
 
-function createResolver(rootDirectory: string) {
-  const manifest = ts.readConfigFile(resolve(rootDirectory, 'package.json'), (path) =>
-    ts.sys.readFile(path),
-  ).config as WorkspaceManifest | undefined;
+function loadWorkspaces(rootDirectory: string): Map<string, string> {
+  let manifest: WorkspaceManifest | undefined;
+  try {
+    manifest = JSON.parse(readFileSync(resolve(rootDirectory, 'package.json'), 'utf8')) as
+      WorkspaceManifest | undefined;
+  } catch {
+    manifest = undefined;
+  }
   const patterns = Array.isArray(manifest?.workspaces)
     ? manifest.workspaces
     : (manifest?.workspaces?.packages ?? []);
   const workspaces = new Map<string, string>();
-  for (const file of ts.sys.readDirectory(
-    rootDirectory,
-    ['.json'],
-    ['**/node_modules/**'],
-    patterns.map((pattern) => `${pattern}/package.json`),
-  )) {
-    const workspace = ts.readConfigFile(file, (path) => ts.sys.readFile(path)).config as
-      { name?: string } | undefined;
-    if (workspace?.name) workspaces.set(workspace.name, dirname(file));
+  for (const pattern of patterns) {
+    for (const relativeFile of new Bun.Glob(`${pattern}/package.json`).scanSync({
+      cwd: rootDirectory,
+    })) {
+      const file = resolve(rootDirectory, relativeFile);
+      try {
+        const workspace = JSON.parse(readFileSync(file, 'utf8')) as { name?: string } | undefined;
+        if (workspace?.name) workspaces.set(workspace.name, dirname(file));
+      } catch {
+        // A malformed workspace manifest cannot name a package.
+      }
+    }
   }
+  return workspaces;
+}
 
-  // Let TypeScript interpret workspace exports/imports without depending on installed symlinks.
-  function workspacePath(path: string): string {
+// Let TypeScript interpret workspace exports/imports without depending on installed symlinks.
+function workspacePath(workspaces: ReadonlyMap<string, string>, path: string): string {
+  const normalized = path.split(sep).join('/');
+  const marker = '/node_modules/';
+  const offset = normalized.lastIndexOf(marker);
+  if (offset === -1) return path;
+  const suffix = normalized.slice(offset + marker.length);
+  for (const [name, directory] of workspaces) {
+    if (suffix === name || suffix.startsWith(`${name}/`)) {
+      return resolve(directory, suffix.slice(name.length + 1));
+    }
+  }
+  return path;
+}
+
+function createFileSystem(workspaces: ReadonlyMap<string, string>): FileSystemCallbacks {
+  function directoryExists(path: string): boolean {
+    try {
+      if (statSync(workspacePath(workspaces, path)).isDirectory()) return true;
+    } catch {
+      // Fall through to synthetic workspace directories.
+    }
     const normalized = path.split(sep).join('/');
-    const marker = '/node_modules/';
-    const offset = normalized.lastIndexOf(marker);
-    if (offset === -1) return path;
-    const suffix = normalized.slice(offset + marker.length);
-    for (const [name, directory] of workspaces) {
-      if (suffix === name || suffix.startsWith(`${name}/`)) {
-        return resolve(directory, suffix.slice(name.length + 1));
-      }
-    }
-    return path;
+    if (normalized.endsWith('/node_modules')) return workspaces.size > 0;
+    const scope = normalized.split('/node_modules/').at(-1);
+    return (
+      scope !== undefined && [...workspaces.keys()].some((name) => name.startsWith(`${scope}/`))
+    );
   }
 
-  const host = {
-    fileExists: (path: string) => ts.sys.fileExists(workspacePath(path)),
-    readFile: (path: string) => ts.sys.readFile(workspacePath(path)),
-    realpath: (path: string) => canonicalPath(workspacePath(path)),
-    directoryExists(path: string) {
-      if (ts.sys.directoryExists(workspacePath(path))) return true;
-      const normalized = path.split(sep).join('/');
-      if (normalized.endsWith('/node_modules')) return workspaces.size > 0;
-      const scope = normalized.split('/node_modules/').at(-1);
-      return (
-        scope !== undefined && [...workspaces.keys()].some((name) => name.startsWith(`${scope}/`))
-      );
+  return {
+    directoryExists,
+    fileExists(path: string): boolean {
+      try {
+        return statSync(workspacePath(workspaces, path)).isFile();
+      } catch {
+        return false;
+      }
     },
-    getCurrentDirectory: () => rootDirectory,
-  };
-  const configurations = new Map<
-    string,
-    { options: ts.CompilerOptions; cache: ts.ModuleResolutionCache }
-  >();
-  const directories = new Map<
-    string,
-    { options: ts.CompilerOptions; cache: ts.ModuleResolutionCache }
-  >();
-
-  function configurationFor(filename: string) {
-    const directory = dirname(filename);
-    const initial = directories.get(directory);
-    if (initial) return initial;
-    const configFile = ts.findConfigFile(directory, (path) => ts.sys.fileExists(path));
-    const key = configFile ?? rootDirectory;
-    let configuration = configurations.get(key);
-    if (!configuration) {
-      const defaults: ts.CompilerOptions = {
-        module: ts.ModuleKind.ESNext,
-        moduleResolution: ts.ModuleResolutionKind.Bundler,
-        allowJs: true,
-      };
-      let options = defaults;
-      if (configFile) {
-        const parsed = ts.getParsedCommandLineOfConfigFile(
-          configFile,
-          {},
-          {
-            ...ts.sys,
-            onUnRecoverableConfigFileDiagnostic(diagnostic) {
-              throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
-            },
-          },
-        );
-        if (parsed) options = { ...defaults, ...parsed.options };
+    getAccessibleEntries(path: string): FileSystemEntries {
+      const files = new Set<string>();
+      const directories = new Set<string>();
+      const symlinks = new Set<string>();
+      const mapped = workspacePath(workspaces, path);
+      try {
+        for (const entry of readdirSync(mapped, { withFileTypes: true })) {
+          if (entry.isSymbolicLink()) {
+            symlinks.add(entry.name);
+            let targetIsDirectory = false;
+            try {
+              targetIsDirectory = statSync(join(mapped, entry.name)).isDirectory();
+            } catch {
+              // A broken symbolic link is not a directory.
+            }
+            (targetIsDirectory ? directories : files).add(entry.name);
+          } else if (entry.isDirectory()) {
+            directories.add(entry.name);
+          } else {
+            files.add(entry.name);
+          }
+        }
+      } catch {
+        // Synthetic workspace directories do not exist on disk.
       }
-      configuration = {
-        options,
-        cache: ts.createModuleResolutionCache(rootDirectory, (path) => path, options),
+
+      const normalized = path.split(sep).join('/').replace(/\/+$/, '');
+      if (normalized.endsWith('/node_modules')) {
+        for (const name of workspaces.keys()) {
+          directories.add(name.includes('/') ? name.slice(0, name.indexOf('/')) : name);
+        }
+      }
+      const marker = '/node_modules/';
+      const offset = normalized.lastIndexOf(marker);
+      if (offset !== -1) {
+        const scope = normalized.slice(offset + marker.length);
+        for (const name of workspaces.keys()) {
+          if (!name.startsWith(`${scope}/`)) continue;
+          const segment = name.slice(scope.length + 1).split('/')[0];
+          if (segment) directories.add(segment);
+        }
+      }
+      return {
+        files: [...files],
+        directories: [...directories],
+        symlinks: symlinks.size > 0 ? [...symlinks] : undefined,
       };
-      configurations.set(key, configuration);
+    },
+    readFile(path: string): string | undefined {
+      try {
+        const content = readFileSync(workspacePath(workspaces, path), 'utf8');
+        return content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;
+      } catch {
+        return undefined;
+      }
+    },
+    realpath(path: string): string {
+      return canonicalPath(workspacePath(workspaces, path));
+    },
+    stat(path: string) {
+      try {
+        const value = statSync(workspacePath(workspaces, path));
+        return { mode: value.mode, size: value.size, mtime: value.mtime };
+      } catch {
+        if (!directoryExists(path)) return undefined;
+        return { mode: 0o040755, size: 0, mtime: new Date(0) };
+      }
+    },
+    writeFile: serverFS.noop,
+    removeFile: serverFS.noop,
+  };
+}
+
+function createResolver(rootDirectory: string, api: API, workspaces: ReadonlyMap<string, string>) {
+  const resolvers = new Map<string, Promise<ModuleResolver>>();
+
+  function findConfigFile(directory: string): string | undefined {
+    let current = resolve(directory);
+    for (;;) {
+      const candidate = join(current, 'tsconfig.json');
+      try {
+        if (statSync(candidate).isFile()) return candidate;
+      } catch {
+        // Keep searching parent directories.
+      }
+      const parent = dirname(current);
+      if (parent === current) return undefined;
+      current = parent;
     }
-    directories.set(directory, configuration);
-    return configuration;
   }
 
-  return (
+  async function createModuleResolver(configFile: string | undefined): Promise<ModuleResolver> {
+    const defaults: RawCompilerOptions = {
+      module: ModuleKind.ESNext,
+      moduleResolution: ModuleResolutionKind.Bundler,
+      allowJs: true,
+    };
+    let options: RawCompilerOptions = defaults;
+    if (configFile) {
+      const parsed = await api.parseConfigFile(configFile);
+      options = { ...defaults, ...parsed.options };
+    }
+    return api.createModuleResolver(options);
+  }
+
+  function resolverFor(filename: string): Promise<ModuleResolver> {
+    const configFile = findConfigFile(dirname(filename));
+    const key = configFile ?? rootDirectory;
+    let resolver = resolvers.get(key);
+    if (!resolver) {
+      resolver = createModuleResolver(configFile);
+      resolvers.set(key, resolver);
+    }
+    return resolver;
+  }
+
+  async function resolveImport(
     specifier: string,
     filename: string,
-    resolutionMode: ts.ResolutionMode = ts.ModuleKind.ESNext,
-  ): string | undefined => {
-    const { options, cache } = configurationFor(filename);
-    const result = ts.resolveModuleName(
-      specifier,
-      filename,
-      options,
-      host,
-      cache,
-      undefined,
-      resolutionMode,
-    ).resolvedModule;
-    if (result) return canonicalPath(workspacePath(result.resolvedFileName));
+    resolutionMode: ResolutionMode = ModuleKind.ESNext,
+  ): Promise<string | undefined> {
+    const resolver = await resolverFor(filename);
+    const directory = dirname(filename);
+    const result = await resolver.resolveModuleName(specifier, directory, resolutionMode);
+    if (result.resolvedModule) {
+      return canonicalPath(workspacePath(workspaces, result.resolvedModule.resolvedFileName));
+    }
 
     // Even a non-exported workspace subpath must not bypass server-only boundaries.
-    for (const [name, directory] of workspaces) {
+    for (const [name, directoryPath] of workspaces) {
       if (!specifier.startsWith(`${name}/`)) continue;
-      const target = resolve(directory, specifier.slice(name.length + 1));
-      const fallback = ts.resolveModuleName(
-        target,
-        filename,
-        options,
-        host,
-        undefined,
-        undefined,
-        resolutionMode,
-      ).resolvedModule;
-      if (fallback) return canonicalPath(fallback.resolvedFileName);
+      const target = resolve(directoryPath, specifier.slice(name.length + 1));
+      const fallback = await resolver.resolveModuleName(target, directory, resolutionMode);
+      if (fallback.resolvedModule) {
+        return canonicalPath(workspacePath(workspaces, fallback.resolvedModule.resolvedFileName));
+      }
     }
     return undefined;
-  };
+  }
+
+  async function dispose(): Promise<void> {
+    const pending = [...resolvers.values()];
+    resolvers.clear();
+    const settled = await Promise.allSettled(pending);
+    for (const item of settled) {
+      if (item.status === 'fulfilled') await item.value.dispose();
+    }
+  }
+
+  return { resolveImport, dispose };
 }
 
 type ModuleLayer = 'domain' | 'feature' | 'index' | 'routes';
@@ -203,10 +309,10 @@ function location(rootDirectory: string, filename: string): SourceLocation {
   };
 }
 
-function literalValue(node: ts.Node | undefined): string | undefined {
+function literalValue(node: Node | undefined): string | undefined {
   if (!node) return undefined;
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
-  if (ts.isLiteralTypeNode(node)) return literalValue(node.literal);
+  if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (isLiteralTypeNode(node)) return literalValue(node.literal);
   return undefined;
 }
 
@@ -242,18 +348,18 @@ const messages: Record<BoundaryRule, (module?: string) => string> = {
   sharedClientSafe: () => 'Shared contracts must remain client-safe: no app or database imports.',
 };
 
-function scriptKind(filename: string): ts.ScriptKind {
+function scriptKind(filename: string): ScriptKind {
   switch (extname(filename).toLowerCase()) {
     case '.cjs':
     case '.js':
     case '.mjs':
-      return ts.ScriptKind.JS;
+      return ScriptKind.JS;
     case '.jsx':
-      return ts.ScriptKind.JSX;
+      return ScriptKind.JSX;
     case '.tsx':
-      return ts.ScriptKind.TSX;
+      return ScriptKind.TSX;
     default:
-      return ts.ScriptKind.TS;
+      return ScriptKind.TS;
   }
 }
 
@@ -281,9 +387,16 @@ export function validateModuleEdges(rootDirectory: string, edges: ModuleEdges): 
   const errors: string[] = [];
   for (const application of moduleApplications) {
     const graph = edges[application];
-    const modules = new Set(
-      ts.sys.getDirectories(join(rootDirectory, 'apps', application, 'src', 'module')),
-    );
+    const modules = new Set<string>();
+    try {
+      for (const entry of readdirSync(join(rootDirectory, 'apps', application, 'src', 'module'), {
+        withFileTypes: true,
+      })) {
+        if (entry.isDirectory()) modules.add(entry.name);
+      }
+    } catch {
+      // An application without a module directory has no modules to declare.
+    }
     for (const name of modules) {
       if (!Object.hasOwn(graph, name)) {
         errors.push(`${application}: missing module declaration "${name}".`);
@@ -364,8 +477,9 @@ function violatesDomainLayer(
 }
 
 export type ModuleBoundaryChecker = {
-  lintFiles(files?: readonly string[]): BoundaryViolation[];
-  lintText(filename: string, code: string): BoundaryViolation[];
+  dispose(): Promise<void>;
+  lintFiles(files?: readonly string[]): Promise<BoundaryViolation[]>;
+  lintText(filename: string, code: string): Promise<BoundaryViolation[]>;
 };
 
 export function createModuleBoundaryChecker(
@@ -373,158 +487,201 @@ export function createModuleBoundaryChecker(
   edges: ModuleEdges,
 ): ModuleBoundaryChecker {
   const root = canonicalPath(rootDirectory);
-  const resolveImport = createResolver(root);
+  const workspaces = loadWorkspaces(root);
+  const api = new API({ cwd: root, fs: createFileSystem(workspaces) });
+  const resolver = createResolver(root, api, workspaces);
 
-  function lintText(filename: string, code: string): BoundaryViolation[] {
+  async function lintText(filename: string, code: string): Promise<BoundaryViolation[]> {
     const path = canonicalPath(filename);
     const source = location(root, path);
-    const sourceFile = ts.createSourceFile(
-      path,
-      code,
-      ts.ScriptTarget.Latest,
-      true,
-      scriptKind(path),
-    );
-    const violations: BoundaryViolation[] = [];
+    const retained = await api.createSourceFile(path, code, { scriptKind: scriptKind(path) });
+    try {
+      const sourceFile = retained.sourceFile;
+      const violations: BoundaryViolation[] = [];
 
-    function report(node: ts.Node, rule: BoundaryRule, module?: string) {
-      const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-      violations.push({
-        column: position.character + 1,
-        file: path,
-        line: position.line + 1,
-        message: messages[rule](module),
-        rule,
-      });
-    }
-
-    function check(
-      node: ts.Node,
-      specifierNode: ts.Node | undefined,
-      resolutionMode?: ts.ResolutionMode,
-    ) {
-      const specifier = literalValue(specifierNode);
-      if (specifier === undefined) return;
-      if (
-        source.application === 'api' &&
-        source.layer === 'domain' &&
-        isForbiddenDomainSpecifier(specifier)
-      ) {
-        report(node, 'moduleLayering');
-        return;
+      function report(node: Node, rule: BoundaryRule, module?: string) {
+        const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+        violations.push({
+          column: position.character + 1,
+          file: path,
+          line: position.line + 1,
+          message: messages[rule](module),
+          rule,
+        });
       }
-      const targetFile = resolveImport(specifier, path, resolutionMode);
-      if (!targetFile) return;
-      const target = location(root, targetFile);
-      if (source.application === 'web' && (target.application === 'api' || target.database)) {
-        report(node, 'webServerOnly');
-      } else if (source.application === 'api' && target.application === 'web') {
-        report(node, 'apiWeb');
-      } else if (source.shared && (target.application || target.database)) {
-        report(node, 'sharedClientSafe');
-      } else if (
-        source.infrastructure &&
-        target.businessModule &&
-        source.application === target.application
+
+      type PendingAction =
+        | {
+            kind: 'check';
+            node: Node;
+            specifierNode: Node | undefined;
+            resolutionMode?: ResolutionMode;
+          }
+        | { kind: 'explicitExports'; node: Node };
+      const actions: PendingAction[] = [];
+
+      async function check(
+        node: Node,
+        specifierNode: Node | undefined,
+        resolutionMode?: ResolutionMode,
       ) {
-        report(node, 'infrastructure');
-      } else if (
-        source.application === 'api' &&
-        source.layer === 'domain' &&
-        violatesDomainLayer(root, targetFile, source, target)
-      ) {
-        report(node, 'moduleLayering');
-      } else if (
-        source.application === 'api' &&
-        source.layer === 'feature' &&
-        target.application === 'api' &&
-        target.businessModule === source.businessModule &&
-        (target.layer === 'index' || target.layer === 'routes')
-      ) {
-        report(node, 'moduleLayering');
-      } else if (
-        source.application === 'api' &&
-        source.layer === 'routes' &&
-        target.application === 'api' &&
-        target.businessModule === source.businessModule &&
-        target.layer === 'index'
-      ) {
-        report(node, 'moduleLayering');
-      } else if (
-        target.businessModule &&
-        (target.application !== source.application ||
-          target.businessModule !== source.businessModule)
-      ) {
-        if (!target.publicEntry) {
-          report(
-            node,
-            'publicEntry',
-            `apps/${target.application}/src/module/${target.businessModule}`,
-          );
-        } else if (
-          source.businessModule &&
-          source.application === target.application &&
-          (source.application === 'api' || source.application === 'web')
+        const specifier = literalValue(specifierNode);
+        if (specifier === undefined) return;
+        if (
+          source.application === 'api' &&
+          source.layer === 'domain' &&
+          isForbiddenDomainSpecifier(specifier)
         ) {
-          const graph = edges[source.application];
-          if (
-            !Object.hasOwn(graph, source.businessModule) ||
-            !graph[source.businessModule]?.includes(target.businessModule)
-          ) {
+          report(node, 'moduleLayering');
+          return;
+        }
+        const targetFile = await resolver.resolveImport(specifier, path, resolutionMode);
+        if (!targetFile) return;
+        const target = location(root, targetFile);
+        if (source.application === 'web' && (target.application === 'api' || target.database)) {
+          report(node, 'webServerOnly');
+        } else if (source.application === 'api' && target.application === 'web') {
+          report(node, 'apiWeb');
+        } else if (source.shared && (target.application || target.database)) {
+          report(node, 'sharedClientSafe');
+        } else if (
+          source.infrastructure &&
+          target.businessModule &&
+          source.application === target.application
+        ) {
+          report(node, 'infrastructure');
+        } else if (
+          source.application === 'api' &&
+          source.layer === 'domain' &&
+          violatesDomainLayer(root, targetFile, source, target)
+        ) {
+          report(node, 'moduleLayering');
+        } else if (
+          source.application === 'api' &&
+          source.layer === 'feature' &&
+          target.application === 'api' &&
+          target.businessModule === source.businessModule &&
+          (target.layer === 'index' || target.layer === 'routes')
+        ) {
+          report(node, 'moduleLayering');
+        } else if (
+          source.application === 'api' &&
+          source.layer === 'routes' &&
+          target.application === 'api' &&
+          target.businessModule === source.businessModule &&
+          target.layer === 'index'
+        ) {
+          report(node, 'moduleLayering');
+        } else if (
+          target.businessModule &&
+          (target.application !== source.application ||
+            target.businessModule !== source.businessModule)
+        ) {
+          if (!target.publicEntry) {
             report(
               node,
-              'moduleEdge',
-              `${source.application}: ${source.businessModule} -> ${target.businessModule}`,
+              'publicEntry',
+              `apps/${target.application}/src/module/${target.businessModule}`,
             );
+          } else if (
+            source.businessModule &&
+            source.application === target.application &&
+            (source.application === 'api' || source.application === 'web')
+          ) {
+            const graph = edges[source.application];
+            if (
+              !Object.hasOwn(graph, source.businessModule) ||
+              !graph[source.businessModule]?.includes(target.businessModule)
+            ) {
+              report(
+                node,
+                'moduleEdge',
+                `${source.application}: ${source.businessModule} -> ${target.businessModule}`,
+              );
+            }
           }
         }
       }
-    }
 
-    function visit(node: ts.Node) {
-      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-        if (
-          ts.isExportDeclaration(node) &&
-          source.publicEntry &&
-          (!node.exportClause || ts.isNamespaceExport(node.exportClause))
-        ) {
-          report(node, 'explicitExports');
+      function visit(node: Node) {
+        if (isImportDeclaration(node) || isExportDeclaration(node)) {
+          if (
+            isExportDeclaration(node) &&
+            source.publicEntry &&
+            (!node.exportClause || isNamespaceExport(node.exportClause))
+          ) {
+            actions.push({ kind: 'explicitExports', node });
+          }
+          actions.push({ kind: 'check', node, specifierNode: node.moduleSpecifier });
+        } else if (isExternalModuleReference(node)) {
+          actions.push({
+            kind: 'check',
+            node,
+            specifierNode: node.expression,
+            resolutionMode: ModuleKind.CommonJS,
+          });
+        } else if (isImportTypeNode(node)) {
+          actions.push({ kind: 'check', node, specifierNode: node.argument });
+        } else if (isCallExpression(node)) {
+          if (node.expression.kind === SyntaxKind.ImportKeyword) {
+            actions.push({ kind: 'check', node, specifierNode: node.arguments[0] });
+          } else if (
+            isIdentifier(node.expression) &&
+            node.expression.text === 'require' &&
+            node.arguments[0]
+          ) {
+            actions.push({
+              kind: 'check',
+              node,
+              specifierNode: node.arguments[0],
+              resolutionMode: ModuleKind.CommonJS,
+            });
+          }
         }
-        check(node, node.moduleSpecifier);
-      } else if (ts.isExternalModuleReference(node)) {
-        check(node, node.expression, ts.ModuleKind.CommonJS);
-      } else if (ts.isImportTypeNode(node)) {
-        check(node, node.argument);
-      } else if (ts.isCallExpression(node)) {
-        if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-          check(node, node.arguments[0]);
-        } else if (
-          ts.isIdentifier(node.expression) &&
-          node.expression.text === 'require' &&
-          node.arguments[0]
-        ) {
-          check(node, node.arguments[0], ts.ModuleKind.CommonJS);
+        node.forEachChild(visit);
+      }
+
+      visit(sourceFile);
+      for (const action of actions) {
+        if (action.kind === 'explicitExports') {
+          report(action.node, 'explicitExports');
+        } else {
+          await check(action.node, action.specifierNode, action.resolutionMode);
         }
       }
-      ts.forEachChild(node, visit);
+      return violations;
+    } finally {
+      await retained.dispose();
     }
-
-    visit(sourceFile);
-    return violations;
   }
 
-  function lintFiles(files: readonly string[] = walk(root)): BoundaryViolation[] {
+  async function lintFiles(files: readonly string[] = walk(root)): Promise<BoundaryViolation[]> {
     const violations: BoundaryViolation[] = [];
     for (const file of files) {
       if (!sourceExtensions.has(extname(file))) continue;
-      const code = ts.sys.readFile(file);
+      let code: string | undefined;
+      try {
+        code = readFileSync(file, 'utf8');
+        if (code.charCodeAt(0) === 0xfeff) code = code.slice(1);
+      } catch {
+        code = undefined;
+      }
       if (code === undefined) continue;
-      violations.push(...lintText(file, code));
+      violations.push(...(await lintText(file, code)));
     }
     return violations;
   }
 
-  return { lintFiles, lintText };
+  let disposed: Promise<void> | undefined;
+  function dispose(): Promise<void> {
+    disposed ??= (async () => {
+      await resolver.dispose();
+      await api.close();
+    })();
+    return disposed;
+  }
+
+  return { dispose, lintFiles, lintText };
 }
 
 if (import.meta.main) {
@@ -536,7 +693,13 @@ if (import.meta.main) {
     }
     process.exit(1);
   }
-  const violations = createModuleBoundaryChecker(root, moduleEdges).lintFiles();
+  const checker = createModuleBoundaryChecker(root, moduleEdges);
+  let violations: BoundaryViolation[];
+  try {
+    violations = await checker.lintFiles();
+  } finally {
+    await checker.dispose();
+  }
   for (const violation of violations) {
     const file = relative(root, violation.file).split(sep).join('/');
     console.error(`${file}:${violation.line}:${violation.column} ${violation.message}`);

@@ -99,7 +99,8 @@ beforeAll(() => {
   checker = createModuleBoundaryChecker(root, fixtureEdges);
 });
 
-afterAll(() => {
+afterAll(async () => {
+  if (checker) await checker.dispose();
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
@@ -555,8 +556,8 @@ const cases: Case[] = [
 
 describe('resolved module boundaries', () => {
   for (const [name, filename, code, rule] of cases) {
-    test(name, () => {
-      const violations = checker.lintText(resolve(root, filename), code);
+    test(name, async () => {
+      const violations = await checker.lintText(resolve(root, filename), code);
       if (rule) {
         expect(violations).toHaveLength(1);
         expect(violations[0]).toMatchObject({ rule });
@@ -600,13 +601,17 @@ describe('module dependency configuration', () => {
   });
 });
 
-test('repository configuration enforces server-only boundaries without duplicate errors', () => {
+test('repository configuration enforces server-only boundaries without duplicate errors', async () => {
   const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const repositoryChecker = createModuleBoundaryChecker(repository, moduleEdges);
-  const filename = resolve(repository, 'apps/web/src/module-boundary-probe.ts');
-  const invalid = repositoryChecker.lintText(filename, "import '@starter/db';");
-  expect(invalid).toHaveLength(1);
-  expect(invalid[0]).toMatchObject({ rule: 'webServerOnly' });
-  const valid = repositoryChecker.lintText(filename, "import '@starter/shared/health';");
-  expect(valid).toEqual([]);
+  try {
+    const filename = resolve(repository, 'apps/web/src/module-boundary-probe.ts');
+    const invalid = await repositoryChecker.lintText(filename, "import '@starter/db';");
+    expect(invalid).toHaveLength(1);
+    expect(invalid[0]).toMatchObject({ rule: 'webServerOnly' });
+    const valid = await repositoryChecker.lintText(filename, "import '@starter/shared/health';");
+    expect(valid).toEqual([]);
+  } finally {
+    await repositoryChecker.dispose();
+  }
 });
