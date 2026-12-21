@@ -6,7 +6,9 @@ import { createDatabase } from './index';
 const migrationsFolder = fileURLToPath(new URL('../migrations', import.meta.url));
 
 if (!existsSync(migrationsFolder)) {
-  console.log('No migrations yet. Define your tables and run bun run db:generate first.');
+  console.log(
+    'No migrations yet. Define your tables and run bun run db:generate -- --name=<what_it_does> first.',
+  );
 } else {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('DATABASE_URL is required.');

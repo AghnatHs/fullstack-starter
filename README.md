@@ -117,9 +117,11 @@ The seed is safe to run again. It does not reset role permissions or user roles.
 Define each module's tables in `packages/db/src/schema/<name>.ts` and re-export them from `packages/db/src/schema.ts`. Then generate and review the SQL:
 
 ```sh
-bun run db:generate
+bun run db:generate -- --name=<what_it_does>
 bun run db:migrate
 ```
+
+Give every migration an explicit name that states what it does. Do not commit the random name that Drizzle generates.
 
 Commit the generated files. Applying migrations needs `DATABASE_URL` and a reachable database. Take a backup before you change a database with valuable data. Migrations are an explicit step, not part of startup or image builds.
 

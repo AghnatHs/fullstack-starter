@@ -10,10 +10,15 @@ Use [README.md](README.md) for environment setup and operational constraints. Di
 2. Follow the architecture conventions across every affected caller, contract, and table. Keep the starter free of sample business modules and mandatory empty layers; add `domain/` and `features/` only when a real invariant or operation needs them.
 3. Verify the changed behavior, then run the repository quality command. Import-policy changes also require the lint rule's behavior tests. Report checks actually run and any unavailable runtime prerequisites.
 4. Update the architecture document when conventions change; keep this entrypoint a pointer rather than a duplicate rulebook.
+5. If working on the code change / update, end your response with proposed commit messages that summarize the changes you've made
 
 ## Web UI
 
 Before you change the web app, read [DESIGN.md](DESIGN.md). It is the source of truth for tokens, layout, tables, forms, and states. Use Tailwind CSS 4 and Lucide icons.
+
+## Database migration
+
+Generate every Drizzle migration with an explicit name: `bun run db:generate -- --name=<what_it_does>`. Never commit the random name that Drizzle generates, such as `0012_secret_fabian_cortez`. The name must state what the migration does.
 
 ## Writing
 
